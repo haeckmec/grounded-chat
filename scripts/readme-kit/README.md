@@ -47,13 +47,13 @@ Take the values from the brand's own token file, never hand-pick them.
 
 ## This repo's add-ons (`build_grounded_chat.py`)
 
-Built on the core, following the janportfolio design system. The theme file is the portfolio's, except the logo path: `assets/logo-full.svg` is a copy of the portfolio's `design/logos/logo-full.svg`.
+Built on the core, following the janportfolio design system. The theme file is the portfolio's, with 2 changes: `line` equals `card`, because the system draws no outlines, and the logo path: `assets/logo-full.svg` is a copy of the portfolio's `design/logos/logo-full.svg`.
 
-- **Hero**: the logo tile and the repo's name in the coral tile, the display headline that ends on the coral dot (it drops in once with the system's only squash, 320 ms, ease-glide), and a chat card with 2 turns of the tea example. The 2 figures the guard replaced are struck through in coral text, which only ever means bad news.
+- **Hero**: the site's plain menu bar with the repo's name in the coral pill, the headline that ends on the coral dot, and 2 turns of the tea example on one field. The 2 figures the guard replaced are struck through in coral text, which only ever means bad news. That strike is the one thing that moves.
 - **Example check**: the card quotes `examples/grounded-kb`. The build stops if the example no longer says those lines.
 - **Badges**: quiet pills with an icon and a word.
 - **Turn path**: the core `flow`, with the loop between the model and the tools drawn in, and the reply on the coral tint.
-- **Icons**: the portfolio's stroke icon style (24 grid, 1.9 stroke, round caps) in ink for each mode.
+- **Phone versions**: the hero and the turn path in one column, shown below 640px.
 - **Footer**: the full logo, whose full stop is the coral dot.
 
 ## Build

@@ -23,16 +23,14 @@ OUT = os.path.join(ROOT, ".github", "readme")
 EXAMPLE = os.path.join(ROOT, "examples", "grounded-kb")
 T = kit.Theme(os.path.join(os.path.dirname(__file__), "themes", "janportfolio.json"), ROOT)
 NAVY = "#072D59"
+CREAM = "#FFF4E2"
 
-# The coral dot lands once, with the only squash the system allows. Then the
-# two figures the guard replaced are struck through.
+# The one moving thing: the two figures the guard replaced are struck through.
+# The coral dot that ends the headline stands still.
 GLIDE = "cubic-bezier(.2,.8,.2,1)"
 HERO_CSS = (
-    ".dot{transform-box:fill-box;transform-origin:50% 100%;"
-    f"animation:drop 320ms {GLIDE} 600ms backwards}}"
-    "@keyframes drop{0%{transform:translateY(-56px)}70%{transform:translateY(0) scale(1.15,.85)}100%{transform:none}}"
     ".strike{transform-box:fill-box;transform-origin:0 50%;"
-    f"animation:strike 320ms {GLIDE} 1100ms backwards}}"
+    f"animation:strike 320ms {GLIDE} 900ms backwards}}"
     "@keyframes strike{0%{transform:scaleX(0)}100%{transform:none}}"
     + kit.REDUCED_MOTION
 )
@@ -43,7 +41,6 @@ ICONS = {
     "model": '<path d="M12 3.5l2.2 6.3 6.3 2.2-6.3 2.2L12 20.5l-2.2-6.3L3.5 12l6.3-2.2z"/>',
     "tool": '<ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.500 6v12c0 1.500 3.400 2.800 7.500 2.800s7.500-1.300 7.500-2.800V6M4.500 12c0 1.500 3.400 2.800 7.500 2.800s7.500-1.300 7.500-2.800"/>',
     "guard": '<path d="M12 3l7.5 3v5.500c0 4.500-3 8-7.500 9.500-4.500-1.500-7.500-5-7.500-9.500V6z"/><path d="M8.500 12l2.500 2.500 4.500-5"/>',
-    "judge": '<path d="M12 4v16M7 20h10M5 7h14M5 7l-2.500 6.500h5zM19 7l-2.500 6.500h5z"/>',
     "code": '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
     "tag": '<path d="M4 4h8l8 8-8 8-8-8z"/><path d="M8.500 8.500h.01"/>',
     "pages": '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
@@ -54,6 +51,7 @@ REPLY_1 = "Harbour Mist: 2 tsp green tea, 1 tsp mint, 250 ml water; steep 3 minu
 QUESTION_2 = "how much for a big pot, roughly?"
 REPLY_2 = "Roughly a measure I can't confirm and a measure I can't confirm, I would guess."
 DRAFT_2 = "Roughly 300 ml and 4 tsp, I would guess."
+PROMISE = "If the model writes a price or a measure that none of your tools returned, the guard replaces it while the reply streams."
 
 
 def check_example():
@@ -75,119 +73,100 @@ def icon_svg(name, colour, size=24, stroke=1.9):
 
 
 def logo_full(mode, x, y, height):
-    """The full logo; in dark mode the tile goes to the seal blue and the wordmark to light ink."""
+    """The full logo; on dark grounds the tile is cream with navy letters and the wordmark takes the light ink."""
     svg = kit.embed(T.asset("logo-full"), x, y, height=height)
     if mode == "dark":
-        p = T.palette("dark")
-        svg = svg.replace(f'<rect width="1000" height="1000" rx="220" fill="{NAVY}"', f'<rect width="1000" height="1000" rx="220" fill="{p["seal"]}"', 1)
-        svg = re.sub(f'fill="{NAVY}"', f'fill="{p["ink"]}"', svg)
+        ink = T.palette("dark")["ink"]
+        svg = svg.replace(f'fill="{NAVY}"', f'fill="{ink}"')
+        svg = svg.replace(f'rx="220" fill="{ink}"', f'rx="220" fill="{CREAM}"', 1)
+        svg = svg.replace('fill="#F4F8FB"', f'fill="{NAVY}"', 1)
     return svg
 
 
-def tile_bar(mode, W, y=24):
-    """The portfolio's menu bar: the logo tile, and the repo's name in the coral tile."""
+def menu(mode, W, pad, size):
+    """The site's menu bar: no boxes, the logo at the left and one coral pill at the right."""
     p = T.palette(mode)
-    label = kit.Text(T, 600, 14, -0.01)
-    edge = "rgba(7,45,89,.13)" if mode == "light" else "rgba(232,244,252,.16)"
-    body = f'<rect x="24" y="{y}" width="190" height="56" rx="12" fill="{p["surface"]}" stroke="{edge}"/>'
-    body += logo_full(mode, 40, y + 14, 28)
+    label = kit.Text(T, 600, size, -0.01)
     w = label.width("grounded-chat") + 44
-    x = W - 24 - w
-    body += f'<rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="56" rx="12" fill="{p["brand"]}"/>'
-    body += label.path("grounded-chat", x + 14, y + 42, p["on-brand"])
-    return body
+    body = logo_full(mode, pad, 34, 36)
+    body += f'<rect x="{W - pad - w:.1f}" y="30" width="{w:.1f}" height="44" rx="22" fill="{p["brand"]}"/>'
+    return body + label.path("grounded-chat", W - pad - w + 22, 52 + size * 0.34, p["on-brand"])
 
 
-def hero(mode):
+def hero(mode, phone=False):
+    """Headline, one sentence and two turns of the tea example. Phones get one column."""
     p = T.palette(mode)
-    W, H = 1280, 640
-    kicker = kit.Text(T, 400, 17)
-    display = kit.Text(T, 600, 68, -0.035)
-    strong = kit.Text(T, 600, 24, -0.02)
-    small = kit.Text(T, 400, 15)
-    sub = kit.Text(T, 400, 19)
-    body = f'<defs><clipPath id="h"><rect width="{W}" height="{H}" rx="28"/></clipPath></defs><g clip-path="url(#h)">'
-    body += f'<rect width="{W}" height="{H}" fill="{p["surface"]}"/>'
-    body += tile_bar(mode, W)
-    body += kicker.path("A TypeScript SDK for grounded chat", 64, 172, p["ink-muted"])
-    lines = ["The model writes.", "The numbers come", "from your tools"]
-    y = 248
+    W, H, pad = (720, 1104, 36) if phone else (1280, 764, 56)
+    display = kit.Text(T, 600, 72 if phone else 74, -0.04)
+    sub = kit.Text(T, 400, 28 if phone else 24)
+    note = kit.Text(T, 400, 22 if phone else 18)
+    body = f'<rect width="{W}" height="{H}" rx="28" fill="{p["surface"]}"/>'
+    body += menu(mode, W, pad, 20 if phone else 17)
+    lines = ["The model writes.", "The numbers come", "from your tools"] if phone else ["The model writes.", "The numbers come from your tools"]
+    y, step = (196, 78) if phone else (186, 84)
     for line in lines:
-        body += display.path(line, 60, y, p["ink"])
-        y += 72
-    r = 8
-    end = 60 + display.width(lines[-1])
-    body += f'<circle class="dot" cx="{end + 5 + r:.1f}" cy="{y - 72 - r:.1f}" r="{r}" fill="{p["brand"]}"/>'
-    sy = y + 2
-    for line in sub.wrap("If the model writes a price or a measure that none of your tools returned, "
-                         "the guard replaces it while the reply streams.", 610):
-        body += sub.path(line, 62, sy, p["ink-body"])
-        sy += 29
-    fx, fy = 62, sy + 44
-    for value, text in [("Guard", "checks every streamed piece"), ("Judge", "grades replies on your rules"), ("Evals", "score a labelled set")]:
-        body += strong.path(value, fx, fy, p["ink"])
-        body += small.path(text, fx, fy + 26, p["ink-muted"])
-        fx += 226
-    body += chat_card(mode, 800, 134)
-    body += "</g>"
-    title = ("grounded-chat, by Jan Haecker. A TypeScript SDK for grounded chat. The model writes. The numbers come from your tools. "
-             "If the model writes a price or a measure that none of your tools returned, the guard replaces it while the reply streams. "
-             f"In the example chat, the user asks: {QUESTION_1}. The reply: {REPLY_1} "
+        body += display.path(line, pad - 4, y, p["ink"])
+        y += step
+    end = pad - 4 + display.width(lines[-1])
+    body += f'<circle cx="{end + 15:.1f}" cy="{y - step - 9}" r="9" fill="{p["brand"]}"/>'
+    y += -step + (66 if phone else 98)
+    for line in sub.wrap(PROMISE, W - 2 * pad if phone else 480):
+        body += sub.path(line, pad, y, p["ink-body"])
+        y += 40 if phone else 34
+    if phone:
+        body += chat(mode, pad, y + 8, W - 2 * pad, 24)
+        cy = H - 40
+    else:
+        body += chat(mode, 616, 324, W - 616 - pad, 19)
+        cy = H - 62
+    body += note.path("The tea example in this repo", pad, cy, p["ink-muted"])
+    title = ("grounded-chat, by Jan Haecker. The model writes. The numbers come from your tools. "
+             f"{PROMISE} In the tea example in this repo, the user asks: {QUESTION_1}. The reply: {REPLY_1} "
              f"The user asks: {QUESTION_2} The reader sees: {REPLY_2} "
              "The model had written 300 ml and 4 tsp, and no tool returned them.")
-    kit.write(OUT, f"hero-{mode}.svg", kit.document(W, H, body, title, HERO_CSS))
+    name = f"hero-phone-{mode}.svg" if phone else f"hero-{mode}.svg"
+    kit.write(OUT, name, kit.document(W, H, body, title, HERO_CSS))
 
 
-def bubble(p, text, right, y):
-    q = kit.Text(T, 400, 15)
-    w = q.width(text) + 32
-    x = right - w
-    return (f'<rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="42" rx="14" fill="{p["seal"]}"/>'
-            + q.path(text, x + 16, y + 26, p["on-seal"]))
-
-
-def chat_card(mode, x, y):
-    """Two turns of the tea example: one the tools answered, one the guard caught."""
+def chat(mode, x, y, w, size):
+    """Two turns: one the tools answered, one the guard caught. Sizes follow the text size."""
     p = T.palette(mode)
-    w, h, pad = 432, 452, 24
+    pad, lh, bh = 28, round(size * 1.5), round(size * 2.3)
     left, right = x + pad, x + w - pad
-    cap = kit.Text(T, 600, 15, -0.01)
-    a = kit.Text(T, 400, 17)
-    meta = kit.Text(T, 400, 13)
-    note = kit.Text(T, 400, 15)
-    fig = kit.Text(T, 600, 15)
-    body = f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="24" fill="{p["card"]}" stroke="{p["line"]}"/>'
-    body += f'<rect x="{left}" y="{y + 24}" width="32" height="32" rx="9" fill="{p["seal"]}"/>'
-    body += f'<g transform="translate({left + 6} {y + 30}) scale(.85)">{icon_svg("chat", p["on-seal"], stroke=2.1)}</g>'
-    body += cap.path("The tea example in this repo", left + 44, y + 45, p["ink"])
+    text = kit.Text(T, 400, size)
+    ask = kit.Text(T, 400, size - 1)
+    small = kit.Text(T, 400, size - 3)
+    fig = kit.Text(T, 600, size - 1)
+    parts = []
 
-    body += bubble(p, QUESTION_1, right, y + 76)
-    ty = y + 148
-    lines = a.wrap(REPLY_1.rstrip("."), w - 2 * pad)
-    for i, line in enumerate(lines):
-        body += a.path(line, left, ty + i * 27, p["ink"])
-    ty += (len(lines) - 1) * 27
-    body += f'<circle cx="{left + a.width(lines[-1]) + 6:.1f}" cy="{ty - 3}" r="3.5" fill="{p["brand"]}"/>'
-    body += meta.path("Every figure came from lookup_recipe", left, ty + 28, p["ink-muted"])
+    def bubble(words, top):
+        bw = ask.width(words) + 36
+        parts.append(f'<rect x="{right - bw:.1f}" y="{top}" width="{bw:.1f}" height="{bh}" rx="16" fill="{p["seal"]}"/>')
+        parts.append(ask.path(words, right - bw + 18, top + bh / 2 + size * 0.34, p["on-seal"]))
+        return top + bh + round(size * 1.8)
 
-    by = ty + 50
-    body += bubble(p, QUESTION_2, right, by)
-    ty = by + 72
-    lines = a.wrap(REPLY_2, w - 2 * pad)
-    for i, line in enumerate(lines):
-        body += a.path(line, left, ty + i * 27, p["ink"])
+    def reply(words, base):
+        for line in text.wrap(words, w - 2 * pad - 16):
+            parts.append(text.path(line, left, base, p["ink"]))
+            base += lh
+        return base
 
-    body += f'<rect x="{left}" y="{y + h - 88}" width="{w - 2 * pad}" height="1" fill="{p["line"]}"/>'
-    ny, nx = y + h - 56, left
-    for text, struck in [("The model wrote ", False), ("300 ml", True), (" and ", False), ("4 tsp", True)]:
-        t = fig if struck else note
-        tw = t.width(text)
-        body += t.path(text, nx, ny, p["brand-text"] if struck else p["ink-body"])
+    base = reply(REPLY_1, bubble(QUESTION_1, y + pad))
+    parts.append(small.path("Every figure came from lookup_recipe", left, base, p["ink-muted"]))
+    base = reply(REPLY_2, bubble(QUESTION_2, base + round(size * 1.1)))
+    base += round(size * 0.7)
+    nx = left
+    for words, struck in [("The model wrote ", False), ("300 ml", True), (" and ", False), ("4 tsp", True)]:
+        t = fig if struck else ask
+        tw = t.width(words)
+        parts.append(t.path(words, nx, base, p["brand-text"] if struck else p["ink-body"]))
         if struck:
-            body += f'<rect class="strike" x="{nx - 1:.1f}" y="{ny - 6}" width="{tw + 2:.1f}" height="1.75" fill="{p["brand-text"]}"/>'
+            parts.append(f'<rect class="strike" x="{nx - 1:.1f}" y="{base - size * 0.36:.1f}" width="{tw + 2:.1f}" height="2" fill="{p["brand-text"]}"/>')
         nx += tw
-    body += note.path("No tool returned them, so the guard replaced both.", left, ny + 26, p["ink-body"])
-    return body
+    base += lh
+    parts.append(ask.path("No tool returned them, so the guard replaced both.", left, base, p["ink-body"]))
+    field = f'<rect x="{x}" y="{y}" width="{w}" height="{base + pad - y}" rx="24" fill="{p["card"]}"/>'
+    return field + "".join(parts)
 
 
 def pill(mode, label, tone, ic):
@@ -258,17 +237,42 @@ TURN_ALT = ("One turn: a user asks, and the message cap and token budget are che
             "a figure no tool returned, and the reply is stored exactly as the reader saw it.")
 
 
-def icons(mode):
+def turn_path_phone(mode):
+    """The same turn as one column, for narrow screens."""
     p = T.palette(mode)
-    for name in ("tool", "guard", "judge"):
-        kit.write(os.path.join(OUT, "icons"), f"{name}-{mode}.svg", kit.document(32, 32, icon_svg(name, p["ink"], 32), name))
+    head = kit.Text(T, 600, 30, -0.015)
+    small = kit.Text(T, 400, 24)
+    W, pad, card_h, gap = 720, 28, 150, 44
+    steps = [("chat", "A user asks", "Message cap and token budget are checked first."),
+             ("model", "The model", "Gemini, or any model behind your own adapter."),
+             ("tool", "Your tools", "Return facts, and the figures a reply may state."),
+             ("guard", "The figure guard", "Replaces a figure no tool returned."),
+             ("pages", "The reply", "Stored exactly as the reader saw it.")]
+    H = 2 * pad + len(steps) * card_h + (len(steps) - 1) * gap
+    body = f'<rect width="{W}" height="{H}" rx="28" fill="{p["surface"]}"/>'
+    for i, (ic, name, words) in enumerate(steps):
+        y = pad + i * (card_h + gap)
+        loud = name == "The reply"
+        body += f'<rect x="{pad}" y="{y}" width="{W - 2 * pad}" height="{card_h}" rx="20" fill="{p["brand-tint"] if loud else p["card"]}"/>'
+        body += f'<g transform="translate({pad + 28} {y + 32})">{icon_svg(ic, p["ink"], 36)}</g>'
+        body += head.path(name, pad + 88, y + 62, p["ink"])
+        if loud:
+            body += f'<circle cx="{pad + 88 + head.width(name) + 9:.1f}" cy="{y + 57}" r="5" fill="{p["brand"]}"/>'
+        body += small.path(words, pad + 28, y + 114, p["ink-muted"])
+        if i < len(steps) - 1:
+            cx, top, bottom = W / 2, y + card_h + 6, y + card_h + gap - 6
+            both = name == "The model"
+            body += (f'<path d="M{cx} {top}V{bottom}M{cx - 8} {bottom - 8}L{cx} {bottom}L{cx + 8} {bottom - 8}'
+                     + (f'M{cx - 8} {top + 8}L{cx} {top}L{cx + 8} {top + 8}' if both else "")
+                     + f'" fill="none" stroke="{p["ink-muted"]}" stroke-width="2"/>')
+    kit.write(OUT, f"turn-path-phone-{mode}.svg", kit.document(W, H, body, TURN_ALT))
 
 
 def footer(mode):
     """The full logo, centred: the wordmark's full stop is the coral dot."""
     p = T.palette(mode)
     W, H = 1200, 140
-    body = f'<rect x=".5" y=".5" width="{W - 1}" height="{H - 1}" rx="24" fill="{p["card"]}" stroke="{p["line"]}"/>'
+    body = f'<rect width="{W}" height="{H}" rx="24" fill="{p["surface"]}"/>'
     body += logo_full(mode, (W - 5.055 * 48) / 2, (H - 48) / 2, 48)
     kit.write(OUT, f"footer-{mode}.svg", kit.document(W, H, body, "jan haecker."))
 
@@ -277,8 +281,9 @@ if __name__ == "__main__":
     check_example()
     for m in ("light", "dark"):
         hero(m)
+        hero(m, phone=True)
         badges(m)
         turn_path(m)
-        icons(m)
+        turn_path_phone(m)
         footer(m)
     print("wrote", OUT)

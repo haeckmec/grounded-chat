@@ -1,4 +1,4 @@
-<a href="#readme"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg"><img src=".github/readme/hero-light.svg" alt="grounded-chat, by Jan Haecker. A TypeScript SDK for grounded chat. The model writes. The numbers come from your tools. If the model writes a price or a measure that none of your tools returned, the guard replaces it while the reply streams. In the example chat, the user asks: Harbour Mist please. The reply: Harbour Mist: 2 tsp green tea, 1 tsp mint, 250 ml water; steep 3 minutes. The user asks: how much for a big pot, roughly? The reader sees: Roughly a measure I can't confirm and a measure I can't confirm, I would guess. The model had written 300 ml and 4 tsp, and no tool returned them." width="100%"></picture></a>
+<a href="#readme"><picture><source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset=".github/readme/hero-phone-dark.svg"><source media="(max-width: 640px)" srcset=".github/readme/hero-phone-light.svg"><source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg"><img src=".github/readme/hero-light.svg" alt="grounded-chat, by Jan Haecker. The model writes. The numbers come from your tools. If the model writes a price or a measure that none of your tools returned, the guard replaces it while the reply streams. In the tea example in this repo, the user asks: Harbour Mist please. The reply: Harbour Mist: 2 tsp green tea, 1 tsp mint, 250 ml water; steep 3 minutes. The user asks: how much for a big pot, roughly? The reader sees: Roughly a measure I can't confirm and a measure I can't confirm, I would guess. The model had written 300 ml and 4 tsp, and no tool returned them." width="100%"></picture></a>
 
 <p align="center"><a href="packages/grounded-chat/CHANGELOG.md"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/badges-dark.svg"><img src=".github/readme/badges-light.svg" alt="Before 1.0, pin an exact version. TypeScript, ESM. React 19 optional."></picture></a></p>
 
@@ -8,38 +8,13 @@
 
 ## How one turn works
 
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/turn-path-dark.svg"><img src=".github/readme/turn-path-light.svg" alt="One turn: a user asks, and the message cap and token budget are checked first. The model, Gemini or any model behind your own adapter, calls your tools, which return facts and the figures a reply may state. The figure guard replaces a figure no tool returned, and the reply is stored exactly as the reader saw it." width="100%"></picture>
+<picture><source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset=".github/readme/turn-path-phone-dark.svg"><source media="(max-width: 640px)" srcset=".github/readme/turn-path-phone-light.svg"><source media="(prefers-color-scheme: dark)" srcset=".github/readme/turn-path-dark.svg"><img src=".github/readme/turn-path-light.svg" alt="One turn: a user asks, and the message cap and token budget are checked first. The model, Gemini or any model behind your own adapter, calls your tools, which return facts and the figures a reply may state. The figure guard replaces a figure no tool returned, and the reply is stored exactly as the reader saw it." width="100%"></picture>
 
 The model can call tools for several rounds (6 by default) before it answers. Once a tool has returned a figure, the chat can repeat it for the rest of the session. The loop lives in [`run-turn.ts`](packages/grounded-chat/src/turn/run-turn.ts), the guard in [`guard.ts`](packages/grounded-chat/src/figures/guard.ts).
 
-<table>
-<tr>
-<td width="33%" valign="top">
-
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/icons/tool-dark.svg"><img src=".github/readme/icons/tool-light.svg" alt="" width="32"></picture>
-
-**You bring a pack**<br>
-A pack holds your tools, the system prompt, the kind of figure to guard and the text that replaces one. The engine stays the same from one pack to the next.
-
-</td>
-<td width="33%" valign="top">
-
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/icons/guard-dark.svg"><img src=".github/readme/icons/guard-light.svg" alt="" width="32"></picture>
-
-**The guard checks the figures**<br>
-While a reply streams, the guard holds back any word that could still turn into a figure and releases it once it's checked.
-
-</td>
-<td width="33%" valign="top">
-
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/icons/judge-dark.svg"><img src=".github/readme/icons/judge-light.svg" alt="" width="32"></picture>
-
-**The judge grades the wording**<br>
-It marks unsupported claims, off-topic answers and leaked instructions, and you can add your own verdicts. A reply it couldn't grade doesn't count as a pass.
-
-</td>
-</tr>
-</table>
+- **You bring a pack.** A pack holds your tools, the system prompt, the kind of figure to guard and the text that replaces one. The engine stays the same from one pack to the next.
+- **The guard checks the figures.** While a reply streams, the guard holds back any word that could still turn into a figure and releases it once it's checked.
+- **The judge grades the wording.** It marks unsupported claims, off-topic answers and leaked instructions, and you can add your own verdicts. A reply it couldn't grade doesn't count as a pass.
 
 ### What the guard misses
 
