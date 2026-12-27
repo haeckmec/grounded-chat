@@ -110,7 +110,7 @@ def hero(mode):
     body += f'<rect width="{W}" height="{H}" fill="{p["surface"]}"/>'
     body += tile_bar(mode, W)
     body += kicker.path("A TypeScript SDK for grounded chat", 64, 172, p["ink-muted"])
-    lines = ["The model talks.", "Your tools own", "the numbers"]
+    lines = ["The model writes.", "The numbers come", "from your tools"]
     y = 248
     for line in lines:
         body += display.path(line, 60, y, p["ink"])
@@ -119,8 +119,8 @@ def hero(mode):
     end = 60 + display.width(lines[-1])
     body += f'<circle class="dot" cx="{end + 5 + r:.1f}" cy="{y - 72 - r:.1f}" r="{r}" fill="{p["brand"]}"/>'
     sy = y + 2
-    for line in sub.wrap("A price or a measure reaches the reader only if one of your tools returned it. "
-                         "The guard replaces any other while the reply streams.", 610):
+    for line in sub.wrap("If the model writes a price or a measure that none of your tools returned, "
+                         "the guard replaces it while the reply streams.", 610):
         body += sub.path(line, 62, sy, p["ink-body"])
         sy += 29
     fx, fy = 62, sy + 44
@@ -130,8 +130,8 @@ def hero(mode):
         fx += 226
     body += chat_card(mode, 800, 134)
     body += "</g>"
-    title = ("grounded-chat, by Jan Haecker. A TypeScript SDK for grounded chat. The model talks. Your tools own the numbers. "
-             "A price or a measure reaches the reader only if one of your tools returned it. "
+    title = ("grounded-chat, by Jan Haecker. A TypeScript SDK for grounded chat. The model writes. The numbers come from your tools. "
+             "If the model writes a price or a measure that none of your tools returned, the guard replaces it while the reply streams. "
              f"In the example chat, the user asks: {QUESTION_1}. The reply: {REPLY_1} "
              f"The user asks: {QUESTION_2} The reader sees: {REPLY_2} "
              "The model had written 300 ml and 4 tsp, and no tool returned them.")

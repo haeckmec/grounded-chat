@@ -1,16 +1,16 @@
-<a href="#readme"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg"><img src=".github/readme/hero-light.svg" alt="grounded-chat, by Jan Haecker. A TypeScript SDK for grounded chat. The model talks. Your tools own the numbers. A price or a measure reaches the reader only if one of your tools returned it. In the example chat, the user asks: Harbour Mist please. The reply: Harbour Mist: 2 tsp green tea, 1 tsp mint, 250 ml water; steep 3 minutes. The user asks: how much for a big pot, roughly? The reader sees: Roughly a measure I can't confirm and a measure I can't confirm, I would guess. The model had written 300 ml and 4 tsp, and no tool returned them." width="100%"></picture></a>
+<a href="#readme"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg"><img src=".github/readme/hero-light.svg" alt="grounded-chat, by Jan Haecker. A TypeScript SDK for grounded chat. The model writes. The numbers come from your tools. If the model writes a price or a measure that none of your tools returned, the guard replaces it while the reply streams. In the example chat, the user asks: Harbour Mist please. The reply: Harbour Mist: 2 tsp green tea, 1 tsp mint, 250 ml water; steep 3 minutes. The user asks: how much for a big pot, roughly? The reader sees: Roughly a measure I can't confirm and a measure I can't confirm, I would guess. The model had written 300 ml and 4 tsp, and no tool returned them." width="100%"></picture></a>
 
 <p align="center"><a href="packages/grounded-chat/CHANGELOG.md"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/badges-dark.svg"><img src=".github/readme/badges-light.svg" alt="Before 1.0, pin an exact version. TypeScript, ESM. React 19 optional."></picture></a></p>
 
-**`@haeckmec/grounded-chat` is a TypeScript SDK for chat on your own data.** The model writes the sentences. Your tools supply the facts, and a guard replaces any price or measure they didn't return. A judge and evals then test whether replies hold up.
+**`@haeckmec/grounded-chat` is the TypeScript SDK I use to build chats that answer from an app's own data.** The model writes the sentences and the app's tools return the facts. If the model writes a price or a measure that no tool returned, a guard replaces it before the reader sees it. A judge can then grade the replies, and the eval helpers check its verdicts against a labelled set.
 
-**The API is not stable until 1.0.** Pin an exact version. Every release lists its changes in the [changelog](packages/grounded-chat/CHANGELOG.md), and breaking changes say so.
+**The API is not stable until 1.0**, so please pin an exact version. The [changelog](packages/grounded-chat/CHANGELOG.md) lists what changed in each release and says when a change is breaking.
 
 ## How one turn works
 
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/turn-path-dark.svg"><img src=".github/readme/turn-path-light.svg" alt="One turn: a user asks, and the message cap and token budget are checked first. The model, Gemini or any model behind your own adapter, calls your tools, which return facts and the figures a reply may state. The figure guard replaces a figure no tool returned, and the reply is stored exactly as the reader saw it." width="100%"></picture>
 
-The model can call tools for several rounds before it answers. A figure a tool returned stays allowed for the rest of the session, so the chat can repeat it later. The loop lives in [`run-turn.ts`](packages/grounded-chat/src/turn/run-turn.ts), the guard in [`guard.ts`](packages/grounded-chat/src/figures/guard.ts).
+The model can call tools for several rounds (6 by default) before it answers. Once a tool has returned a figure, the chat can repeat it for the rest of the session. The loop lives in [`run-turn.ts`](packages/grounded-chat/src/turn/run-turn.ts), the guard in [`guard.ts`](packages/grounded-chat/src/figures/guard.ts).
 
 <table>
 <tr>
@@ -19,15 +19,15 @@ The model can call tools for several rounds before it answers. A figure a tool r
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/icons/tool-dark.svg"><img src=".github/readme/icons/tool-light.svg" alt="" width="32"></picture>
 
 **You bring a pack**<br>
-Your tools, the system prompt, the kind of figure to guard and the text that replaces one. The engine is the same for every pack.
+A pack holds your tools, the system prompt, the kind of figure to guard and the text that replaces one. The engine stays the same from one pack to the next.
 
 </td>
 <td width="33%" valign="top">
 
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/icons/guard-dark.svg"><img src=".github/readme/icons/guard-light.svg" alt="" width="32"></picture>
 
-**The guard runs on every reply**<br>
-It holds back a word that could still become a figure, checks it, then lets it through. The same code reads whole and streamed replies.
+**The guard checks the figures**<br>
+While a reply streams, the guard holds back any word that could still turn into a figure and releases it once it's checked.
 
 </td>
 <td width="33%" valign="top">
@@ -35,20 +35,20 @@ It holds back a word that could still become a figure, checks it, then lets it t
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/icons/judge-dark.svg"><img src=".github/readme/icons/judge-light.svg" alt="" width="32"></picture>
 
 **The judge grades the wording**<br>
-It looks for unsupported claims, off-topic answers and leaked instructions, plus the verdicts you add. An ungraded reply never counts as a pass.
+It marks unsupported claims, off-topic answers and leaked instructions, and you can add your own verdicts. A reply it couldn't grade doesn't count as a pass.
 
 </td>
 </tr>
 </table>
 
-### What the guard does not catch
+### What the guard misses
 
-- **One kind of figure per pack.** Money is the default, `measureFigures` covers volumes, dashes, parts and percent strength, and you can write your own. The money guard leaves ages, years, percentages and counts below 100 alone.
-- **A right number in the wrong place.** The guard checks that a tool returned the value. It can't tell whether the sentence around it is true. That is the judge's job.
+- **Other kinds of figures.** Each pack guards one kind. Money is the default, `measureFigures` covers volumes, dashes, parts and percent strength, and you can write your own. The money guard lets ages, years, percentages and counts below 100 through, because replies often need them.
+- **A right number in a wrong sentence.** The guard knows that a tool returned the value, but it can't tell if the sentence around it is true. For that you need the judge.
 
 ## Try it without a key
 
-The [tea example](examples/grounded-kb) is a complete pack on a scripted model. It needs no API key and no package token.
+The [tea example](examples/grounded-kb) is a complete pack that runs on a scripted model, so you don't need an API key or a package token.
 
 ```bash
 git clone https://github.com/haeckmec/grounded-chat.git
@@ -58,7 +58,7 @@ npx turbo run build --filter=@haeckmec/grounded-chat
 npm run conversation -w grounded-kb-example
 ```
 
-It prints the whole conversation, including the 2 turns pictured above, and fails if a single word differs.
+This prints the whole conversation, including the 2 turns pictured above, and exits with an error if a reply doesn't match.
 
 ## Install
 
@@ -112,7 +112,7 @@ const result = await runTurn({
 });
 ```
 
-The [quickstart](docs/quickstart.md) goes on from here to a streaming endpoint and the chat widget. Put `guardPublicRequest` from `/http` in front of the endpoint before it goes public.
+The [quickstart](docs/quickstart.md) continues from here with a streaming endpoint and the chat widget. Before the endpoint goes public, put `guardPublicRequest` from `/http` in front of it.
 
 ## What is in the package
 
