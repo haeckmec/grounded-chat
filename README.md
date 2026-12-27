@@ -116,7 +116,7 @@ The [quickstart](docs/quickstart.md) goes on from here to a streaming endpoint a
 
 ## What is in the package
 
-Import only what you need. The core makes no network call and reads no environment variables or files.
+Each path below follows the package name, as in `@haeckmec/grounded-chat/react`. The core makes no network call and reads no environment variables or files.
 
 | Import | What it holds |
 |---|---|
