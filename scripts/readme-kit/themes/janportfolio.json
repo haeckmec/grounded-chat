@@ -1,0 +1,40 @@
+{
+  "name": "janportfolio",
+  "font": {
+    "family": "Geist",
+    "files": {
+      "400": "https://fonts.gstatic.com/s/geist/v5/gyBhhwUxId8gMGYQMKR3pzfaWI_RnOM4nQ.ttf",
+      "600": "https://fonts.gstatic.com/s/geist/v5/gyBhhwUxId8gMGYQMKR3pzfaWI_RQuQ4nQ.ttf"
+    },
+    "body": 400,
+    "label": 600,
+    "heading": 600,
+    "display": 600
+  },
+  "radius": { "card": 24, "panel": 16, "control": 12 },
+  "assets": {
+    "logo-full": "scripts/readme-kit/assets/logo-full.svg"
+  },
+  "palette": {
+    "light": {
+      "surface": "#F4F8FB", "card": "#FBFDFE", "ink": "#072D59", "ink-body": "#3A5470", "ink-muted": "#4A6380", "line": "#DCE3EA",
+      "brand": "#F47458", "brand-text": "#B4402A", "brand-tint": "#FDE7E1", "on-brand": "#072D59",
+      "seal": "#DBF2FC", "on-seal": "#072D59", "band": "#072D59", "on-band": "#F4F8FB", "on-band-muted": "#B9CCE0",
+      "success": "#072D59", "success-tint": "#DBF2FC",
+      "info": "#072D59", "info-tint": "#DBF2FC",
+      "warning": "#B4402A", "warning-tint": "#FDE7E1",
+      "error": "#B4402A", "error-tint": "#FDE7E1",
+      "inactive": "#4A6380", "inactive-tint": "#E6ECF1"
+    },
+    "dark": {
+      "surface": "#061A33", "card": "#0B2547", "ink": "#E8F4FC", "ink-body": "#B9CCE0", "ink-muted": "#9DB6CD", "line": "#1F3858",
+      "brand": "#F47458", "brand-text": "#FF8A70", "brand-tint": "#2A2238", "on-brand": "#061A33",
+      "seal": "#14304F", "on-seal": "#A8DDF6", "band": "#0B2547", "on-band": "#E8F4FC", "on-band-muted": "#9DB6CD",
+      "success": "#A8DDF6", "success-tint": "#14304F",
+      "info": "#A8DDF6", "info-tint": "#14304F",
+      "warning": "#FF8A70", "warning-tint": "#2A2238",
+      "error": "#FF8A70", "error-tint": "#2A2238",
+      "inactive": "#9DB6CD", "inactive-tint": "#14304F"
+    }
+  }
+}
