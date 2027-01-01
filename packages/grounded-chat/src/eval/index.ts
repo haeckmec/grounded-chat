@@ -3,6 +3,7 @@
  * verdict, time model calls and summarise latencies. No model, file or env access of their own; the
  * host's script supplies the grader, reads its fixtures and writes the results.
  */
+export { runHostileSuite, type HostileReport, type HostileResult, type HostileSuiteOptions } from './hostile.js';
 import type { LlmPort } from '../llm/port.js';
 
 /** One labelled conversation: the user's message, the reply, and the expected verdicts. */

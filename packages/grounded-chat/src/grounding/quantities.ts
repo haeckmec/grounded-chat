@@ -1,0 +1,307 @@
+import { findWordNumbers, ONE_WORDS } from './number-words.js';
+import { PERIODS, UNITS, type UnitDefinition, type UnitFamily } from './units.js';
+import { readingView, type ReadingView } from './view.js';
+
+/** One figure a text states, with what it is measured in and what it is counted over. */
+export interface Quantity {
+  /** Range in the raw text, unit and period included. */
+  start: number;
+  end: number;
+  /** As a reader sees it, such as "1,676.00 EUR a year". */
+  text: string;
+  /**
+   * The value, or every value the writing allows ("1.676" is 1676 or 1.676). Empty for a number the
+   * reader sees but can't evaluate, such as a power; nothing ever supports that one.
+   */
+  values: number[];
+  /** The canonical unit, when the text names one. */
+  unit?: string | undefined;
+  /** What it is counted over: `month`, `year`, `person`. */
+  per?: string | undefined;
+  /** True when the period stands before the figure ("the annual plan costs ..."), which is a weaker sign. */
+  loosePer?: boolean | undefined;
+}
+
+/** Settings of `quantities`; plain data, so a receipt can carry them. */
+export interface QuantityOptions {
+  /** Which units to read; all when absent. */
+  families?: readonly UnitFamily[];
+  /** Things this pack counts, by canonical name, with every way they are written: `{ guest: ['guests', 'people'] }`. */
+  nouns?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Numbers without a unit: `large` reads those of 100 or more that are not a calendar year, `all`
+   * reads every one, `none` skips them. `large` when absent.
+   */
+  bare?: 'all' | 'large' | 'none';
+}
+
+/** Reads the figures of a text. The gate, a receipt's recheck and `factsFromText` share one, so they never disagree. */
+export interface QuantityReader {
+  readonly options: QuantityOptions;
+  read(raw: string, view?: ReadingView): Quantity[];
+  /** The unit a word names, such as `EUR` for "€"; the word itself when the reader doesn't know it. */
+  unitId(word: string): string;
+  /** The same reader, also counting these nouns. */
+  withNouns(nouns: readonly string[]): QuantityReader;
+  /** Whether a figure and a fact state the same amount: `same`, `converted` by an exact factor, or not at all. */
+  compare(value: number, unit: string, factValue: number, factUnit: string): 'same' | 'converted' | undefined;
+}
+
+const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s');
+const oneOf = (words: readonly string[]) => [...new Set(words)].sort((a, b) => b.length - a.length).map(escape).join('|');
+
+const SCALE_WORDS: Record<string, number> = {
+  k: 1e3, thousand: 1e3, tausend: 1e3, mille: 1e3, mio: 1e6, mn: 1e6, million: 1e6, millions: 1e6, millionen: 1e6, bn: 1e9, billion: 1e9, billions: 1e9, mrd: 1e9, md: 1e9,
+  milliard: 1e9, milliards: 1e9, milliarde: 1e9, milliarden: 1e9, dozen: 12,
+};
+const FRACTIONS: Record<string, number> = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅕': 1 / 5, '⅖': 2 / 5, '⅗': 3 / 5, '⅘': 4 / 5, '⅙': 1 / 6, '⅚': 5 / 6, '⅐': 1 / 7, '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8, '⅑': 1 / 9, '⅒': 1 / 10 };
+const FRACTION = `[${Object.keys(FRACTIONS).join('')}]`;
+
+// Grouped thousands, a plain or decimal number, "1 1/2", "1/2" or a vulgar fraction. The lookbehind keeps
+// digits inside a code ("PLAN-01", "v2.1") out.
+const NUMBER = new RegExp(
+  String.raw`(?<![\p{L}\d_#]|[\p{L}\d][-.:/]|\d[,'])([-+](?=\d))?(?:(\d+)\s(\d)\/(\d{1,2})(?![\d/])|(\d)\/(\d{1,2})(?![\d/])|(\d{1,3}(?:[.,' ]\d{3})+(?!\d)(?:[.,]\d{1,2}(?!\d))?|\d+(?:[.,]\d+)*)\s?(${FRACTION})?|(${FRACTION}))(e[+-]?\d{1,2}(?![\p{L}\d]))?(\^\S*)?`,
+  'giu',
+);
+const SCALE = new RegExp(String.raw`^(?:\s?(k|bn|mn|mio\.?|mrd\.?|md)(?![\p{L}\d])|\s(thousand|tausend|mille|millions?|millionen|milliards?|milliarden?|billions?|dozen)(?![\p{L}\d]))`, 'iu');
+
+// Dates, clock times and phone numbers are not figures a tool has to back.
+const NOT_FIGURES = [
+  /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g,
+  /(?<![\d/.])\d{1,2}([/.])\d{1,2}\1(?:\d{4}|\d{2})(?!\d)/g,
+  /(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?![\d:])(?:\s?[ap]\.?m\b)?/gi,
+  /(?<![\p{L}\d])\d{1,2}\s?[ap]\.?m\b\.?/giu,
+  /(?<!\d)\d{1,2}\s?h\s?\d{2}(?!\d)/g,
+  /(?<![\d€$£])(?:\+\d|0\d|\(0)[\d\s()./-]{6,}\d/g,
+  /(?<!\d)\d{1,4}-\d{2,4}-\d{2,4}(?:-\d{2,4})?(?!\d)/g,
+];
+
+interface Token {
+  start: number;
+  end: number;
+  values: number[];
+  unit?: string | undefined;
+  per?: string | undefined;
+  loosePer?: boolean | undefined;
+  /** Where the word behind `loosePer` stands. */
+  looseAt?: number;
+  words?: string[];
+}
+
+/** A reader for figures with units. Every unit in `UNITS` is known without configuration. */
+export function quantities(options: QuantityOptions = {}): QuantityReader {
+  const families = options.families;
+  const nouns = Object.entries(options.nouns ?? {});
+  const units: UnitDefinition[] = [
+    ...nouns.map(([id, words]): UnitDefinition => ({ id, family: 'count', kind: `count:${id}`, words: [id, ...words] })),
+    ...UNITS.filter((definition) => !families || families.includes(definition.family)),
+  ];
+  const byWord = new Map<string, UnitDefinition>();
+  for (const definition of units) for (const word of definition.words) if (!byWord.has(word.toLowerCase())) byWord.set(word.toLowerCase(), definition);
+  const byId = new Map(units.map((definition) => [definition.id, definition]));
+  const find = (written: string) => byWord.get(written.toLowerCase().replace(/\s+/g, ' '));
+
+  const unitWords = units.flatMap((definition) => definition.words);
+  const nounWords = nouns.flatMap(([id, words]) => [id, ...words]);
+  // One-letter and two-letter units need care: "5 m" yes, "5 to 10" no (TB in French is "To").
+  const AFTER = new RegExp(String.raw`^(\s?-?\s?)(${oneOf(unitWords) || '(?!)'})(?![\p{L}\d])`, 'iu');
+  const NOUN_LATER = nounWords.length > 0 ? new RegExp(String.raw`^(?:\s(?!(?:and|or|of|to|in|on|at|for|per|the|a|from|with|et|ou|de|des|du|à|und|oder|von|zu|der|die|das)\s)\p{L}[\p{L}-]*){1,2}\s(${oneOf(nounWords)})(?![\p{L}\d])`, 'iu') : undefined;
+  const prefixes = units.flatMap((definition) => definition.prefix ?? []);
+  const BEFORE = prefixes.length > 0 ? new RegExp(String.raw`(?<![\p{L}])(${oneOf(prefixes)})\s?-?$`, 'iu') : undefined;
+  const periodWords = Object.entries(PERIODS);
+  const PER_AFTER = new RegExp(String.raw`^[\s,(]{0,2}(?:(?:${oneOf(periodWords.flatMap(([, p]) => p.after.filter((w) => w.length > 2)))}|${oneOf(periodWords.flatMap(([, p]) => p.adjective))})(?![\p{L}\d]|\s(?:later|before|after|ago|from|earlier|prochain|dernier|suivant|plus|avant|après|später|vorher|zuvor|danach))|\/\s?(?:${oneOf([...periodWords.map(([id]) => id), ...periodWords.flatMap(([, p]) => p.after.map((w) => w.split(' ').at(-1)!))])})(?![\p{L}\d]))`, 'iu');
+  const PER_LATER = new RegExp(String.raw`^[^\d,;.!?\n]{0,40}?\s(${oneOf(periodWords.flatMap(([, p]) => p.after.filter((w) => /^(?:every|each|per|par|pro|je)\s/.test(w))))})(?![\p{L}\d])`, 'iu');
+  const PER_BEFORE = new RegExp(String.raw`(?<![\p{L}\d])(${oneOf(periodWords.flatMap(([, p]) => [...p.adjective, ...p.after.filter((w) => w.includes(' '))]))})(?![\p{L}\d])`, 'giu');
+  const periodOf = (phrase: string): string | undefined => {
+    const wanted = phrase.toLowerCase().replace(/\s+/g, ' ').replace(/^[\s,(]+/, '');
+    const bare = wanted.startsWith('/') ? wanted.slice(1).trim() : undefined;
+    return periodWords.find(([id, p]) => (bare !== undefined ? id === bare || p.after.some((w) => w === bare || w.endsWith(` ${bare}`)) : p.after.includes(wanted) || p.adjective.includes(wanted)))?.[0];
+  };
+  const bareRule = options.bare ?? 'large';
+
+  function read(raw: string, view: ReadingView = readingView(raw)): Quantity[] {
+    let text = view.text;
+    for (const pattern of NOT_FIGURES) text = text.replace(pattern, (match) => 'x'.repeat(match.length));
+    const tokens: Token[] = [];
+
+    for (const match of text.matchAll(NUMBER)) {
+      const [whole, sign, mixedWhole, mixedTop, mixedBottom, top, bottom, core, fraction, loneFraction, exponent, power] = match;
+      let values: number[];
+      if (mixedWhole) values = [Number(mixedWhole) + Number(mixedTop) / Number(mixedBottom)];
+      else if (top) values = [Number(top) / Number(bottom)];
+      else if (loneFraction) values = [FRACTIONS[loneFraction]!];
+      else values = numberValues(core!).map((value) => value + (fraction ? FRACTIONS[fraction]! : 0));
+      if (exponent) values = values.map((value) => value * 10 ** Number(exponent.slice(1)));
+      if (power) values = [];
+      if (sign === '-') values = values.map((value) => -value);
+      let end = match.index + whole.trimEnd().length;
+      const scale = SCALE.exec(text.slice(end, end + 14));
+      const million = /^\s?M(?![\p{L}\d])/u.exec(text.slice(end, end + 4));
+      if (million) {
+        values = values.map((value) => value * 1e6);
+        end += million[0].length;
+      } else if (scale) {
+        // "3,900 thousand": English groups thousands with a comma, so 3.9 is no reading of it.
+        if (/^\d{1,3},\d{3}$/u.test(core ?? '') && /thousand|million$|millions$|billion|k$/iu.test(scale[0]) && !/^\sde\s|^\sd'/u.test(text.slice(end + scale[0].length))) values = values.slice(0, 1);
+        values = values.map((value) => value * SCALE_WORDS[(scale[1] ?? scale[2])!.toLowerCase().replace('.', '')]!);
+        end += scale[0].length;
+        // "1,5 million d'euros", "2 millions of them": the unit stands one small word further on.
+        const link = /^\s(?:de\s|d['’]|of\s)(?=\p{L})/u.exec(text.slice(end, end + 6));
+        if (link && AFTER.test(text.slice(end + link[0].length, end + link[0].length + 40))) end += link[0].length;
+      }
+      tokens.push(withUnit({ start: match.index, end, values: values.filter(Number.isFinite) }, text));
+    }
+    for (const word of findWordNumbers(text)) {
+      if (tokens.some((token) => token.start < word.end && word.start < token.end)) continue;
+      const token = withUnit({ start: word.start, end: word.end, values: [word.value], words: word.words }, text);
+      if (word.words.length === 1) {
+        // "a month", "one of them", "eine Person": an article. Money and poured measures are counted.
+        const family = token.unit ? byId.get(token.unit)?.family : undefined;
+        if (ONE_WORDS.has(word.words[0]!) && family !== 'money' && family !== 'volume') continue;
+      }
+      tokens.push(token);
+    }
+    tokens.sort((a, b) => a.start - b.start);
+
+    // In "189 EUR a year with an excess of 300 EUR" the year belongs to the first figure alone.
+    for (const token of tokens) {
+      const at = token.looseAt;
+      if (at === undefined || !tokens.some((other) => other !== token && other.start <= at && at < other.end)) continue;
+      token.per = undefined;
+      token.loosePer = undefined;
+    }
+
+    // "20 to 40 seconds", "€20–40": the end without a unit takes the other one's.
+    for (let i = 0; i + 1 < tokens.length; i++) {
+      const low = tokens[i]!;
+      const high = tokens[i + 1]!;
+      if (!/^\s?(?:to|and|or|bis|und|oder|à|et|ou|–|—|-|\/)\s?$/iu.test(text.slice(low.end, high.start))) continue;
+      if (!low.unit && high.unit) Object.assign(low, { unit: high.unit, per: low.per ?? high.per });
+      else if (low.unit && !high.unit) Object.assign(high, { unit: low.unit, per: high.per ?? low.per });
+      if (low.unit === high.unit) low.per ??= high.per;
+    }
+
+    return tokens.filter(counts).map((token) => ({
+      start: view.starts[token.start] ?? 0,
+      end: view.ends[token.end - 1] ?? raw.length,
+      text: view.text.slice(token.start, token.end),
+      values: token.values,
+      unit: token.unit,
+      per: token.per,
+      loosePer: token.loosePer,
+    }));
+  }
+
+  function counts(token: Token): boolean {
+    if (token.unit) return true;
+    if (bareRule === 'none') return false;
+    if (bareRule === 'all') return !(token.words?.length === 1 && ONE_WORDS.has(token.words[0]!));
+    if (token.values.length === 0) return true;
+    return token.values.some((value) => Math.abs(value) >= 100) && !token.values.every((value) => Number.isInteger(value) && value >= 1900 && value < 2100);
+  }
+
+  function withUnit(token: Token, text: string): Token {
+    const rest = text.slice(token.end, token.end + 60);
+    const after = AFTER.exec(rest);
+    const before = BEFORE?.exec(text.slice(Math.max(0, token.start - 8), token.start));
+    const written = after?.[2] ?? '';
+    // "5 to 10" is a range and "10 an hour" a rate; neither "to" nor "an" is a unit there.
+    const isUnit = after && !(['to', 'an', 'go', 'mo', 'h', 's', 'pm', 'el', 'fr.'].includes(written.toLowerCase()) && !unitFits(written, rest.slice(after[0].length)));
+    if (before) {
+      token.unit = find(before[1]!)?.id;
+      token.start -= before[0].length;
+      // "$45 USD" and "€45 EUR" name the currency twice.
+      if (isUnit && find(written)?.family === 'money') {
+        token.unit = find(written)!.id === token.unit || before[1] === '$' ? find(written)!.id : 'mixed currencies';
+        token.end += after[0].length;
+      }
+    } else if (isUnit) {
+      token.unit = find(written)!.id;
+      token.end += after[0].length;
+    } else {
+      const later = NOUN_LATER?.exec(rest);
+      if (later) token.unit = find(later[1]!)?.id;
+    }
+    if (token.unit || token.values.some((value) => value >= 100)) {
+      const per = PER_AFTER.exec(text.slice(token.end, token.end + 40));
+      if (per) {
+        token.per = periodOf(per[0]);
+        token.end += per[0].length;
+      } else {
+        const clause = /[^,;.!?\n]*$/u.exec(text.slice(Math.max(0, token.start - 120), token.start))?.[0] ?? '';
+        const named = [...clause.matchAll(PER_BEFORE)].at(-1);
+        const later = PER_LATER.exec(text.slice(token.end, token.end + 60));
+        const family = token.unit ? byId.get(token.unit)?.family : undefined;
+        if (named && (family === 'money' || family === 'data')) {
+          token.per = periodOf(named[1]!);
+          token.loosePer = true;
+          token.looseAt = token.start - clause.length + named.index;
+        } else if (later) {
+          token.per = periodOf(later[1]!);
+          token.loosePer = true;
+        }
+      }
+    }
+    return token;
+  }
+
+  function unitFits(written: string, rest: string): boolean {
+    const word = written.toLowerCase();
+    if (word === 'to' || word === 'an' || word === 'go') return written !== word && !/^\s*\d/.test(rest);
+    if (word === 'mo') return written === 'Mo';
+    if (word === 'pm') return false;
+    if (word === 'el') return written !== 'el';
+    return true;
+  }
+
+  const reader: QuantityReader = {
+    options,
+    read,
+    unitId: (word) => find(word)?.id ?? word,
+    withNouns(more) {
+      const extra = more.filter((noun) => !byWord.has(noun.toLowerCase()));
+      if (extra.length === 0) return reader;
+      const added = Object.fromEntries(extra.map((noun) => [noun, pluralsOf(noun)]));
+      return quantities({ ...options, nouns: { ...options.nouns, ...added } });
+    },
+    compare(value, unit, factValue, factUnit) {
+      const from = byId.get(unit);
+      const to = byId.get(factUnit);
+      if ((from?.id ?? unit) === (to?.id ?? factUnit)) return equal(value, factValue) ? 'same' : undefined;
+      if (from?.id === 'cent' && to?.family === 'money') return equal(value / 100, factValue) ? 'converted' : undefined;
+      if (!from?.factor || !to?.factor || from.kind !== to.kind) return undefined;
+      return equal(value * from.factor, factValue * to.factor) ? 'converted' : undefined;
+    },
+  };
+  return reader;
+}
+
+/** The values a written number can mean: a lone dot or comma before three digits groups thousands or marks decimals. */
+function numberValues(written: string): number[] {
+  const compact = written.replace(/[\s']/g, '');
+  const separators = [...compact.matchAll(/[.,]/g)].map((match) => match[0]);
+  if (separators.length === 0) return [Number(compact)];
+  const last = Math.max(compact.lastIndexOf('.'), compact.lastIndexOf(','));
+  const tail = compact.length - last - 1;
+  const asDecimal = Number(`${compact.slice(0, last).replace(/[.,]/g, '')}.${compact.slice(last + 1)}`);
+  const asWhole = Number(compact.replace(/[.,]/g, ''));
+  if (separators.length === 1) return tail === 3 && !compact.startsWith('0') ? [asWhole, asDecimal] : [asDecimal];
+  const grouped = /^\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*$/.test(compact);
+  return [grouped ? asWhole : asDecimal];
+}
+
+function equal(a: number, b: number): boolean {
+  return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+}
+
+function pluralsOf(noun: string): string[] {
+  const word = noun.toLowerCase();
+  const forms = new Set([word, `${word}s`, `${word}es`]);
+  if (word.endsWith('s')) forms.add(word.slice(0, -1));
+  if (word.endsWith('es')) forms.add(word.slice(0, -2));
+  if (word.endsWith('ies')) forms.add(`${word.slice(0, -3)}y`);
+  if (word.endsWith('y')) forms.add(`${word.slice(0, -1)}ies`);
+  if (word === 'people') forms.add('person').add('persons');
+  if (word === 'person') forms.add('people');
+  return [...forms];
+}

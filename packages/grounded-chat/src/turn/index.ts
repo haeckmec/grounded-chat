@@ -14,3 +14,13 @@ export {
   type TurnSnapshot,
   type TurnStrings,
 } from './run-turn.js';
+export {
+  runGroundedTurn,
+  type GroundedPack,
+  type GroundedToolContext,
+  type GroundedToolOutcome,
+  type GroundedTurnLimits,
+  type GroundedTurnOptions,
+  type GroundedTurnResult,
+  type ToolFailure,
+} from './grounded-turn.js';

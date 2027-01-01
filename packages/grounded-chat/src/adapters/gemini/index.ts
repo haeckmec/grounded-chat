@@ -211,6 +211,7 @@ export class GeminiLlmAdapter implements LlmPort {
     // generation_config, so opts.temperature is deliberately not forwarded.
     const response = await fetch(`${baseUrl}/v1beta/interactions`, {
       method: "POST",
+      ...(opts?.signal ? { signal: opts.signal } : {}),
       headers: {
         "content-type": "application/json",
         "x-goog-api-key": this.config.apiKey,

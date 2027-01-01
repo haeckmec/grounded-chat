@@ -70,7 +70,7 @@ function nextWord(text: string, from: number): string {
 }
 
 function previousWord(text: string, before: number): string {
-  const match = /([^\s]+)\s*$/u.exec(text.slice(0, before));
+  const match = /([^\s]+)\s*$/u.exec(text.slice(0, before).trimEnd().slice(-64));
   return match ? (match[1] ?? '').toLowerCase() : '';
 }
 
