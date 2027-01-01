@@ -140,6 +140,23 @@ describe('runGroundedTurn', () => {
     await expect((await setup({ llm: createDummy([busy, busy]), retryDelayMs: 0 })).run('Hi')).rejects.toThrow('busy');
   });
 
+  it('retries a provider that got busy while the reader had seen nothing, without the half sentence', async () => {
+    let calls = 0;
+    const llm: LlmPort = {
+      complete: async () => ({}),
+      async *stream() {
+        if (calls++ === 0) {
+          yield { type: 'text', text: 'Plan A ' };
+          throw new LlmProviderError('busy', 503);
+        }
+        yield { type: 'text', text: 'Hello.' };
+        yield { type: 'done', turn: {} };
+      },
+    };
+    const { run } = await setup({ llm, retryDelayMs: 0 });
+    expect((await run('Hi')).reply).toBe('Hello.');
+  });
+
   it('falls back when the model says nothing, and the fallback passes the gate too', async () => {
     const silent = () => createDummy([{ calls: [call('Plan A')] }, { text: '' }]);
     expect((await (await setup({ llm: silent() })).run('Hi')).reply).toBe(DEFAULT_TURN_STRINGS.fallback);

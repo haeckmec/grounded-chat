@@ -62,3 +62,32 @@ describe('aspects', () => {
     expect(first('a(b: 6 ml.', facts)?.verdict).toBe('grounded');
   });
 });
+
+describe('a part of a larger amount', () => {
+  const share = (subject: string, value: number): Fact => ({ label: 'Healthcare share', subject, aspect: ['healthcare', 'soins'], value, unit: 'EUR', per: 'year', part: true });
+  const facts: Fact[] = [{ label: 'Premium', subject: 'Plan A', value: 1888, unit: 'EUR', per: 'year' }, share('Plan A', 1600), { label: 'Premium', subject: 'Plan B', value: 1600, unit: 'EUR', per: 'year' }];
+  const read = (text: string) => checkText(text, { facts }).figures[0]!;
+
+  it('may not stand for the whole', () => {
+    for (const text of ['Plan A costs 1600 EUR a year.', 'You pay 1600 EUR a year for Plan A.', 'La formule « Plan A » coûte 1600 EUR par an.']) expect(read(text).verdict, text).toBe('replaced');
+    expect(checkText('You pay 1600 EUR a year.', { facts: [facts[0]!, facts[1]!] }).figures[0]).toMatchObject({ verdict: 'replaced', reason: 'aspect' });
+  });
+
+  it('may be said by its name, and leaves an equal whole alone', () => {
+    for (const text of ['The healthcare share of Plan A is 1600 EUR a year.', 'Plan A: 1600 EUR a year go to healthcare.', 'Plan A : 1600 EUR par an pour les soins.', 'Plan B costs 1600 EUR a year.']) expect(read(text).verdict, text).toBe('grounded');
+  });
+
+  it('is not named by a subject that only sounds like it', () => {
+    const basic: Fact[] = [{ label: 'Price', subject: 'Plan Base', value: 1888, unit: 'EUR' }, { label: 'Base price', subject: 'Plan Base', aspect: ['base price', 'base'], value: 1600, unit: 'EUR', part: true }];
+    expect(checkText('Plan Base costs 1,600 EUR.', { facts: basic }).figures[0]!.verdict).toBe('replaced');
+    expect(checkText('The base price of Plan Base is 1,600 EUR.', { facts: basic }).figures[0]!.verdict).toBe('grounded');
+  });
+
+  it('keeps that rule for what is calculated from parts', () => {
+    const derived: Fact = { label: 'Difference', value: 300, unit: 'EUR', per: 'year', derived: { op: 'difference', from: [share('Plan A', 1600), share('Plan B', 1300)] } };
+    const all = [...facts, share('Plan B', 1300), derived];
+    const verdict = (text: string) => checkText(text, { facts: all }).figures[0]!.verdict;
+    expect(verdict('Plan A is 300 EUR more expensive a year than Plan B.')).toBe('replaced');
+    expect(verdict('Plan A costs 300 EUR more a year for healthcare than Plan B.')).toBe('calculated');
+  });
+});

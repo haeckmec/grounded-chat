@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { argumentProblems, assertCheckableSchema } from '../../src/turn/check-arguments.js';
+import { argumentProblems, assertCheckableSchema, withoutEmptyFields } from '../../src/turn/check-arguments.js';
 
 const SCHEMA = {
   type: 'object',
@@ -39,5 +39,14 @@ describe('argumentProblems', () => {
   it('refuses nested keywords nobody checks', () => {
     expect(() => assertCheckableSchema(SCHEMA, 't')).not.toThrow();
     expect(() => assertCheckableSchema({ type: 'object', properties: { a: { type: 'array', items: { not: {} } } } }, 't')).toThrow('"not"');
+  });
+});
+
+describe('withoutEmptyFields', () => {
+  const schema = { type: 'object', properties: { age: { type: 'integer' }, child: { type: 'integer' }, note: { type: 'string', nullable: true }, who: { type: 'object', properties: { name: { type: 'string' } } } }, required: ['age'] };
+
+  it('drops a null only where the field may be left out and may not be null', () => {
+    expect(withoutEmptyFields(schema, { age: 5, child: null, note: null, who: { name: null }, more: null })).toEqual({ age: 5, note: null, who: {}, more: null });
+    expect(argumentProblems(schema, withoutEmptyFields(schema, { age: null }))).toEqual(['arguments.age must be integer']);
   });
 });

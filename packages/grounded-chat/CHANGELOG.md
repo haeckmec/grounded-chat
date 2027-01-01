@@ -1,5 +1,19 @@
 # @haeckmec/grounded-chat
 
+## 0.4.0
+
+### Minor Changes
+
+- What every app around a chat was writing for itself, and a part that can't pass for the whole.
+
+  - **Parts:** `Fact.part` marks a figure that is only a share of a larger one, such as the base price in a total with options. A reply may state it only where the sentence names it.
+  - **One turn, any UI:** `streamTurn` in `/client` sends a turn and reads its stream without React. A stream that stops before `done` ends as `failed`, so half an answer is never taken for a whole one.
+  - **The hook:** `retry()` asks a failed question again in its place, `resume()` goes on with a conversation the server kept, `started` says when to swap starters for suggestions. The widget has a "Try again" button.
+  - **Servers:** `chatEvent` writes one event for a server without `Response`. A `chatEventStream` turn may send `done` itself and go on working, such as grading the reply; the reader's input is free from `done` on.
+  - **Fixed in grounded turns:** a provider that fails with a 503 mid-stream is asked again while nothing was shown. An optional tool argument sent as `null` counts as left out. A reader limited to some `families` leaves figures in other known units alone ("365 days" for a reader of money). A sentence that opens with a name the facts know nothing of ("For your child, the total is ...") no longer lends that name the total beside it. "Two thousand euros" is read beside a name that has "two" in it.
+
+  See `docs/upgrade-0.4.md`.
+
 ## 0.3.0
 
 ### Minor Changes

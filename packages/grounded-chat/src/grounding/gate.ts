@@ -4,8 +4,10 @@ import { guardLinks, normalizeUrl, type LinkPolicy } from './links.js';
 import { quantities, type Quantity, type QuantityReader } from './quantities.js';
 import { createSecretCheck, type SecretPolicy } from './secrets.js';
 import { isCalledTotal, readRelation } from './relation.js';
+import { findWordNumbers } from './number-words.js';
 import { MAX_SEGMENT, nextCut } from './segments.js';
 import { contrasts, createSubjects, type Mention, type Subjects } from './subjects.js';
+import { UNITS } from './units.js';
 import { readingView } from './view.js';
 
 /**
@@ -229,13 +231,14 @@ export function createGate(options: GateOptions): Gate {
     const mentions: Mention[] = policy.subjects === 'off' ? [] : ready.subjects.find(view.text);
     // Digits inside a name ("Plan 500") and inside an address are not figures.
     let readable = view.text;
-    for (const mention of mentions) readable = readable.slice(0, mention.start) + 'x'.repeat(mention.end - mention.start) + readable.slice(mention.end);
+    for (const mention of mentions) if (!mention.weak) readable = readable.slice(0, mention.start) + 'x'.repeat(mention.end - mention.start) + readable.slice(mention.end);
     readable = readable.replace(/\]\([^()\s]*\)|<?\b[a-z][a-z\d+.-]*:\/\/\S+|(?<=^|\s)\/(?!\d)[\w/#?=&.%:-]+/giu, (address) => 'x'.repeat(address.length));
     // "Blend A" is no "blend": an aspect inside a subject's name says nothing about the figure.
     let nameless = view.text;
     for (const mention of mentions) if (!mention.weak) nameless = nameless.slice(0, mention.start) + '\u0000'.repeat(mention.end - mention.start) + nameless.slice(mention.end);
     const at = (rawIndex: number) => view.starts.findIndex((start) => start >= rawIndex);
     const found = ready.reader.read(text, { ...view, text: readable }).filter((quantity) => {
+      if (isNameWord(quantity, at(quantity.start), mentions)) return false;
       // "the 10-day pass", "the 20ft one": part of a name the facts use, unless a fact states the figure too.
       const subject = policy.subjects === 'off' || ready.facts.some((fact) => supports(quantity, fact, ready.reader)) ? undefined : ready.nameFigures.find((name) => supports(quantity, name, ready.reader))?.subject;
       if (!subject) return true;
@@ -253,7 +256,7 @@ export function createGate(options: GateOptions): Gate {
     for (const quantity of found) {
       const start = at(quantity.start);
       const beside = ready.aspects.beside(nameless, start, start + quantity.text.length, quantity.unit);
-      const figure = judge(quantity, start, view.text, mentions, ready, row, beside);
+      const figure = judge(quantity, start, view.text, mentions, ready, row, nameless, beside);
       let from = quantity.start;
       let to = quantity.end;
       if (figure.verdict === 'replaced') {
@@ -304,13 +307,14 @@ export function createGate(options: GateOptions): Gate {
     return header ? { columnOf: (index) => header[cell(index)] } : undefined;
   }
 
-  function judge(quantity: Quantity, start: number, text: string, mentions: readonly Mention[], ready: NonNullable<typeof prepared>, row: ReturnType<typeof readRow>, beside: readonly string[]): JudgedFigure {
-    const own = judgeStated(quantity, start, text, mentions, ready, row, beside);
+  function judge(quantity: Quantity, start: number, text: string, mentions: readonly Mention[], ready: NonNullable<typeof prepared>, row: ReturnType<typeof readRow>, nameless: string, beside: readonly string[]): JudgedFigure {
+    const own = judgeStated(quantity, start, text, mentions, ready, row, nameless, beside);
     if (own.verdict !== 'replaced' && own.verdict !== 'flagged') return own;
     const { matches } = matching(quantity, ready.facts.filter((fact) => fact.derived), ready.reader);
     if (matches.length === 0) return own;
     // Three times the one ingredient is not three times the one next to it.
-    const ofOther = (fact: Fact) => beside.length > 0 && fact.derived!.from.every((part) => part.aspect !== undefined && !beside.includes(ready.aspects.nameOf(part)!));
+    const unnamedPart = (fact: Fact) => fact.derived!.from.some((part) => part.part && !ready.aspects.named(nameless, part));
+    const ofOther = (fact: Fact) => unnamedPart(fact) || beside.length > 0 && fact.derived!.from.every((part) => part.aspect !== undefined && !beside.includes(ready.aspects.nameOf(part)!));
     const read = matches.map((match) => ({ match, relation: ofOther(match.fact) ? ('wrong' as const) : readRelation(text, start, start + quantity.text.length, mentions, match.fact.derived!, ready.subjects, carried, recent) }));
     const best = read.find((entry) => entry.relation === 'stated') ?? read.find((entry) => entry.relation === 'unclear');
     if (!best) return own.verdict === 'flagged' && read.every((entry) => entry.relation === 'missing') ? own : { verdict: 'replaced', reason: 'calculation' };
@@ -355,11 +359,13 @@ export function createGate(options: GateOptions): Gate {
     return { matches, wrongUnit, wrongPeriod };
   }
 
-  function judgeStated(quantity: Quantity, start: number, text: string, mentions: readonly Mention[], ready: NonNullable<typeof prepared>, row: ReturnType<typeof readRow>, beside: readonly string[]): JudgedFigure {
+  function judgeStated(quantity: Quantity, start: number, text: string, mentions: readonly Mention[], ready: NonNullable<typeof prepared>, row: ReturnType<typeof readRow>, nameless: string, beside: readonly string[]): JudgedFigure {
     const { reader } = ready;
-    const { matches: all, wrongUnit, wrongPeriod } = matching(quantity, ready.facts.filter((fact) => !fact.derived), reader);
+    const { matches: found, wrongUnit, wrongPeriod } = matching(quantity, ready.facts.filter((fact) => !fact.derived), reader);
+    // A share of a price, written as if it were the price.
+    const all = found.filter((match) => !match.fact.part || ready.aspects.named(nameless, match.fact));
     let matches = all;
-    let wrongAspect = false;
+    let wrongAspect = all.length === 0 && found.length > 0;
     let noAspect = false;
     if (beside.length > 0 && all.length > 0) {
       const aspect = (match: Match) => ready.aspects.idOf(match.fact);
@@ -399,7 +405,7 @@ export function createGate(options: GateOptions): Gate {
     if (policy.subjects === 'off') return settle(matches[0]!);
 
     const column = row?.columnOf(start);
-    const governed = column ? { subject: column, strong: true, others: [] as string[], alike: undefined, distant: false } : ready.subjects.governing(text, start, start + quantity.text.length, mentions);
+    const governed = column ? { subject: column, strong: true, others: [] as string[], alike: undefined, topic: undefined, distant: false } : ready.subjects.governing(text, start, start + quantity.text.length, mentions);
     const owns = (subject: string) => matches.find((match) => match.fact.subject !== undefined && ready.subjects.idOf(match.fact.subject) === subject);
     const general = matches.find((match) => match.fact.subject === undefined);
     // "Plan B, deductible 500": the name stands further off, but Plan B has a deductible and it is another.
@@ -408,6 +414,11 @@ export function createGate(options: GateOptions): Gate {
       const own = owns(governed.subject);
       const alike = governed.alike;
       if (own && alike && ready.subjects.ofFacts.has(alike) && !owns(alike)) return settle(own, 'subject', alike);
+      // "For Plan C, the total is ...": the facts say nothing of Plan C, so the total is not its own either.
+      if (own && governed.topic && !ready.subjects.ofFacts.has(governed.topic)) return policy.subjects === 'flag' ? settle(own, 'subject', governed.topic) : { verdict: 'replaced', reason: 'subject', named: governed.topic };
+      // ... and "For Plan A, the total is ..." is Plan A's, when no source states a total in this unit.
+      const ofTopic = governed.topic && !own ? owns(governed.topic) : undefined;
+      if (ofTopic && !ready.facts.some((fact) => fact.subject !== undefined && ready.subjects.idOf(fact.subject) === governed.subject && fact.unit === ofTopic.fact.unit)) return settle(ofTopic);
       if (own) return settle(own);
       // A fact without a subject is true of all of them.
       if (general) return settle(general);
@@ -536,6 +547,14 @@ export function checkText(text: string, options: GateOptions): CheckedText {
 }
 
 /** Whether a fact states the value and unit of a figure. */
+/** "The Hundred costs", with a "Hundred Club": a word of a name, not a figure. "Two thousand euros" is one, whatever the names are. */
+function isNameWord(quantity: Quantity, start: number, mentions: readonly Mention[]): boolean {
+  if (UNITS.some((unit) => unit.id === quantity.unit)) return false;
+  const mention = mentions.find(({ weak, start: from, end }) => weak && from <= start && start < end);
+  const rest = mention && quantity.text.slice(mention.end - start);
+  return rest !== undefined && !/\d/.test(rest) && findWordNumbers(rest).length === 0;
+}
+
 function supports(quantity: Quantity, fact: Fact, reader: QuantityReader): boolean {
   return fact.unit !== undefined && quantity.unit !== undefined && quantity.values.some((value) => reader.compare(value, quantity.unit!, fact.value, fact.unit!) !== undefined);
 }

@@ -37,6 +37,13 @@ export interface Fact {
    * language. A reply that puts the figure next to another known aspect is stopped.
    */
   aspect?: string | readonly string[] | undefined;
+  /**
+   * True when this is only a part of a larger amount, such as the base price in a total with options. A reply
+   * may state it only where the same sentence names its `aspect`; "it costs 1600 EUR" with the part of
+   * 1600 is stopped. Needs an `aspect`; without one, no reply may state the figure. Choose names that can't
+   * also mean the whole: for a "Care plan", "care part" and not "care".
+   */
+  part?: boolean | undefined;
   /** Set by the turn's own calculation: what it was worked out from. A tool never fills this in. */
   derived?: Derivation | undefined;
   /** Where it comes from; shown on the receipt, and its address becomes one a reply may link to. */

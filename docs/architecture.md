@@ -14,7 +14,7 @@ A chat that quotes prices can be wrong in a way no one notices: the number exist
 user message
   → caps (messages, tokens)
   → model ⇄ tools          arguments checked against the schema, time limit, call limit
-        tools return facts  { label, value, unit, per, subject, aspect, source }
+        tools return facts  { label, value, unit, per, subject, aspect, part, source }
   → gate                    sentence by sentence, before anything is shown
         1 planted codes and copied instructions → the reply ends
         2 links and images                      → only addresses the facts carry

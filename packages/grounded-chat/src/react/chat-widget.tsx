@@ -257,6 +257,13 @@ export function ChatWidget<L extends string>(props: ChatWidgetProps<L>) {
 
         {chat.loading && !chat.streaming && <p className={classes.typing}>{t.typing}</p>}
         {chat.error && <p className={classes.error} role="alert">{chat.error}</p>}
+        {chat.error && hasUserMessage && (
+          <div className={classes.pills}>
+            <button type="button" onClick={() => void chat.retry()} className={classes.pill}>
+              {t.retry ?? DEFAULT_WIDGET_STRINGS.retry}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Outside the log, so a screen reader says it once and does not read the reply again. */}
