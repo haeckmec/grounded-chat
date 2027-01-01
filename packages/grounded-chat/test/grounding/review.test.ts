@@ -24,6 +24,10 @@ describe('figures glued to what stands before them', () => {
   it.each([['Use 30-60 ml.', ['replaced', 'replaced']], ['Plan A covers 80-95% of it.', ['grounded', 'replaced']], ['1676 EUR/1700 USD', ['grounded', 'replaced']]])('%s', (text, expected) => {
     expect(verdicts(text)).toEqual(expected);
   });
+  it('reads Latin units in Japanese text', () => {
+    const facts: Fact[] = [{ label: 'Gin', value: 45, unit: 'ml' }];
+    expect(verdicts('ジン45mlとベルモット30mlを混ぜます。料金は500円。', facts)).toEqual(['grounded', 'replaced', 'replaced']);
+  });
   it('reads €5m as millions and 5 m as metres', () => {
     const facts: Fact[] = [{ label: 'Ceiling', value: 5_000_000, unit: 'EUR' }, { label: 'Length', value: 5, unit: 'm' }];
     expect(verdicts('The ceiling is €5m, the cable 5 m, the fee €5.', facts)).toEqual(['grounded', 'grounded', 'replaced']);

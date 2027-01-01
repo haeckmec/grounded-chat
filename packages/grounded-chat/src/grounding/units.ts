@@ -31,7 +31,7 @@ export const UNITS: readonly UnitDefinition[] = [
   money('USD', ['dollars', 'dollar', 'bucks', 'us dollars', 'us-dollar'], ['us$', '$']),
   money('GBP', ['pounds sterling', 'pounds', 'pound', 'quid'], ['£']),
   money('CHF', ['swiss francs', 'swiss franc', 'francs suisses', 'franc suisse', 'schweizer franken', 'franken', 'francs', 'franc', 'fr.', 'sfr']),
-  money('JPY', ['yen'], ['¥']),
+  money('JPY', ['yen', '円'], ['¥']),
   money('CAD', ['canadian dollars'], ['ca$', 'c$']), money('AUD', ['australian dollars'], ['a$', 'au$']), money('NZD', [], ['nz$']),
   money('SGD', [], ['s$']), money('HKD', [], ['hk$']), money('INR', ['rupees'], ['₹']), money('CNY', ['yuan', 'rmb']),
   money('SEK'), money('NOK'), money('DKK'), money('PLN', ['zł', 'zloty']), money('CZK', ['kč']), money('HUF'), money('TRY', ['lira', 'liras'], ['₺']),

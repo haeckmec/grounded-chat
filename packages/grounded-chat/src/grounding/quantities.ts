@@ -48,6 +48,9 @@ export interface QuantityReader {
 }
 
 // The micro sign and the Greek letter look the same and are two characters; one form for both.
+// Japanese and Chinese set no space around a figure: "ジン45mlを". Their letters end a unit, and a number after one is no code.
+const CJK = String.raw`\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー`;
+const WORD_ENDS = `(?!(?![${CJK}])[\\p{L}\\d²³])`;
 const keyOf = (word: string) => word.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s');
 const oneOf = (words: readonly string[]) => [...new Set(words)].sort((a, b) => b.length - a.length).map(escape).join('|');
@@ -122,7 +125,7 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
   const unitWords = units.flatMap((definition) => definition.words);
   const nounWords = nouns.flatMap(([id, words]) => [id, ...words]);
   // One-letter and two-letter units need care: "5 m" yes, "5 to 10" no (TB in French is "To").
-  const AFTER = new RegExp(String.raw`^(\s?-?\s?)(${oneOf(unitWords) || '(?!)'})(?![\p{L}\d²³])`, 'iu');
+  const AFTER = new RegExp(String.raw`^(\s?-?\s?)(${oneOf(unitWords) || '(?!)'})${WORD_ENDS}`, 'iu');
   const NOUN_LATER = nounWords.length > 0 ? new RegExp(String.raw`^(?:\s(?!(?:and|or|of|to|in|on|at|for|per|the|a|from|with|et|ou|de|des|du|à|und|oder|von|zu|der|die|das)\s)\p{L}[\p{L}-]*){1,2}\s(${oneOf(nounWords)})(?![\p{L}\d])`, 'iu') : undefined;
   const prefixes = units.flatMap((definition) => definition.prefix ?? []);
   const BEFORE = prefixes.length > 0 ? new RegExp(String.raw`(?<![\p{L}])(${oneOf(prefixes)})\s?-?$`, 'iu') : undefined;
@@ -231,6 +234,7 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
     const ahead = text.slice(Math.max(0, token.start - 2), token.start);
     if (/(?<!\d|[\p{L}])\dx$/iu.test(text.slice(Math.max(0, token.start - 3), token.start))) return !token.unit;
     const family = token.unit ? byId.get(token.unit)?.family : undefined;
+    if (new RegExp(`[${CJK}]$`, 'u').test(ahead)) return false;
     if (/\p{L}$/u.test(ahead)) return family !== 'money' && family !== 'percent';
     if (/\d[-/]$/u.test(ahead) && previous?.end === token.start - 1) return false;
     return /[\p{L}\d][-./]$|\d:$|[_#]$/u.test(ahead) && !token.unit;
