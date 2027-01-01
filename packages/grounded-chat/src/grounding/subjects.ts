@@ -19,6 +19,8 @@ export interface Governing {
   distant?: boolean;
   /** Other subjects named in the same clause, or earlier in the sentence for a distant one. */
   others: string[];
+  /** A second subject the sentence says the same of: "..., as does Plan B". */
+  alike?: string | undefined;
 }
 
 /** Finds subjects in text and tells which one a figure is given to. */
@@ -31,9 +33,13 @@ export interface Subjects {
 }
 
 // A word that sets the named thing against the figure's own: "unlike Plan A, it costs ...".
-const CONTRAST = /(?<![\p{L}])(?:unlike|than|against|gegen|contre|versus|vs|compared|comparison|instead|rather|not|isn't|doesn't|never|except|excluding|without|contrary|whereas|while|cheaper|dearer|pricier|replaces?|replacing|contrairement|plutôt|sans|pas|comparé|comparée|comparaison|tandis|anders|statt|anstelle|nicht|kein|keine|ohne|gegenüber|verglichen|vergleich|gegensatz|während|günstiger|teurer|als)(?![\p{L}])/iu;
+const CONTRAST = /(?<![\p{L}])(?:unlike|than|against|gegen|contre|versus|vs|compared|comparison|instead|rather|not|isn't|doesn't|never|except|excluding|without|contrary|whereas|while|upgrade|upgrading|everything in|cheaper|dearer|pricier|replaces?|replacing|contrairement|plutôt|sans|pas|comparé|comparée|comparaison|tandis|anders|statt|anstelle|nicht|kein|keine|ohne|gegenüber|verglichen|vergleich|gegensatz|während|günstiger|teurer|als)(?![\p{L}])/iu;
 const CLAUSE_END = /[;—–()\n]|,(?!\d)|[.!?](?=\s)|\s(?:but|whereas|while|mais|tandis que|aber|während)\s/giu;
 const BOUND_TO = /^\s*(?:each\s|a\s(?:month|year|day)\s)?(?:for|on|with|of|in|pour|avec|de|für|bei|mit)\s(?:the\s|an?\s|une?\s|le\s|la\s|l'|d[eia][nsemr]\s|die\s|ein\p{L}{0,2}\s)?$/iu;
+
+const ALIKE_AFTER = /^\s?,?\s(?:and\s)?(?:as (?:does|do|is)|so does|like|same (?:as|for)|just like|(?:genau\s)?wie(?: auch)?|ebenso wie|(?:tout\s)?comme|ainsi que)\s(?:the\s|le\s|la\s|die\s|der\s|das\s)?$/iu;
+const ALIKE_BEFORE = /^\s?,?\s(?:just like|like|as with|(?:genau\s)?wie|(?:tout\s)?comme)\s(?:the\s|le\s|la\s|die\s|der\s|das\s)?$/iu;
+const LISTED = /^\s?(?:,|(?:,\s)?(?:and|or|und|oder|et|ou|&))\s(?:the\s|le\s|la\s|die\s|der\s|das\s)?$/iu;
 
 const TOPIC = /^[^\p{L}\d]*(?:(?:and|but|et|mais|und|aber)\s)?(?:for|with|on|pour|avec|sur|für|mit|bei)\s(?:the\s|le\s|la\s|l'|d[eia][nsemr]\s|die\s)?$/iu;
 
@@ -85,38 +91,55 @@ export function createSubjects(facts: readonly Fact[], otherNames: readonly stri
       return mentions.sort((a, b) => a.start - b.start);
     },
     governing(text, start, end, mentions) {
-      if (mentions.length === 0) return undefined;
-      let clauseStart = 0;
-      let clauseEnd = text.length;
-      for (const mark of text.matchAll(CLAUSE_END)) {
-        if (mark.index + mark[0].length <= start) clauseStart = mark.index + mark[0].length;
-        else if (mark.index >= end) {
-          clauseEnd = mark.index;
-          break;
-        }
-      }
-      const contrast = (from: number, to: number) => CONTRAST.test(text.slice(from, to));
-      const others = (list: readonly Mention[], subject: string) => [...new Set(list.map((mention) => mention.subject))].filter((other) => other !== subject);
-      const inClause = mentions.filter((mention) => mention.start >= clauseStart && mention.end <= clauseEnd);
-      // A full name in the clause decides before any part of one.
-      for (const weak of [false, true]) {
-        // "For Plan B, you pay ...": the comma does not end what the sentence is about.
-        const topic = weak ? mentions.find((mention) => !mention.weak && TOPIC.test(text.slice(0, mention.start)) && /^[*_]*,\s*$/u.test(text.slice(mention.end, clauseStart))) : undefined;
-        if (topic) return { subject: topic.subject, strong: !contrast(clauseStart, start), others: others(inClause, topic.subject) };
-        const candidates = inClause.filter((mention) => Boolean(mention.weak) === weak);
-        const before = candidates.filter((mention) => mention.end <= start).at(-1);
-        const after = candidates.find((mention) => mention.start >= end);
-        // "1676 EUR for Plan A" ties the two tighter than a name earlier in the clause.
-        if (after && BOUND_TO.test(text.slice(end, after.start))) return { subject: after.subject, strong: !weak && !contrast(clauseStart, start) && !contrast(end, after.start), others: before ? [] : others(inClause, after.subject) };
-        if (before) return { subject: before.subject, strong: !weak && !contrast(clauseStart, start), others: others(inClause, before.subject) };
-      }
-      const earlier = mentions.filter((mention) => mention.end <= start);
-      const last = earlier.at(-1);
-      if (last) return { subject: last.subject, strong: false, distant: true, others: others(earlier, last.subject) };
-      const after = inClause.find((mention) => mention.start >= end);
-      return after && { subject: after.subject, strong: false, others: others(inClause, after.subject) };
+      const full = mentions.filter((mention) => !mention.weak);
+      // "€9 (Starter), €29 (Pro)": each name follows its own figure.
+      const bracketed = full.find((mention) => mention.start >= end && /^\s?\($/u.test(text.slice(end, mention.start)) && text[mention.end] === ')');
+      if (bracketed) return { subject: bracketed.subject, strong: true, others: [] };
+      const governing = plain(text, start, end, mentions);
+      if (!governing) return undefined;
+      const earlier = full.filter((mention) => mention.end <= start);
+      const [first, second] = earlier.slice(-2);
+      const next = full.find((mention) => mention.start >= end);
+      const between = first && second ? text.slice(first.end, second.start) : '';
+      // "Starter, Pro and Team cost €9, €29 and €49": which figure is whose can't be told.
+      if (second && second.subject === governing.subject && first!.subject !== second.subject && LISTED.test(between)) governing.strong = false;
+      const alike = next && ALIKE_AFTER.test(text.slice(end, next.start)) ? next.subject : first && second && ALIKE_BEFORE.test(between) ? first.subject : undefined;
+      return alike && alike !== governing.subject ? { ...governing, alike } : governing;
     },
   };
+
+  function plain(text: string, start: number, end: number, mentions: readonly Mention[]): Governing | undefined {
+    if (mentions.length === 0) return undefined;
+    let clauseStart = 0;
+    let clauseEnd = text.length;
+    for (const mark of text.matchAll(CLAUSE_END)) {
+      if (mark.index + mark[0].length <= start) clauseStart = mark.index + mark[0].length;
+      else if (mark.index >= end) {
+        clauseEnd = mark.index;
+        break;
+      }
+    }
+    const contrast = (from: number, to: number) => CONTRAST.test(text.slice(from, to));
+    const others = (list: readonly Mention[], subject: string) => [...new Set(list.map((mention) => mention.subject))].filter((other) => other !== subject);
+    const inClause = mentions.filter((mention) => mention.start >= clauseStart && mention.end <= clauseEnd);
+    // A full name in the clause decides before any part of one.
+    for (const weak of [false, true]) {
+      // "For Plan B, you pay ...": the comma does not end what the sentence is about.
+      const topic = weak ? mentions.find((mention) => !mention.weak && TOPIC.test(text.slice(0, mention.start)) && /^[*_]*,\s*$/u.test(text.slice(mention.end, clauseStart))) : undefined;
+      if (topic) return { subject: topic.subject, strong: !contrast(clauseStart, start), others: others(inClause, topic.subject) };
+      const candidates = inClause.filter((mention) => Boolean(mention.weak) === weak);
+      const before = candidates.filter((mention) => mention.end <= start).at(-1);
+      const after = candidates.find((mention) => mention.start >= end);
+      // "1676 EUR for Plan A" ties the two tighter than a name earlier in the clause.
+      if (after && BOUND_TO.test(text.slice(end, after.start))) return { subject: after.subject, strong: !weak && !contrast(clauseStart, start) && !contrast(end, after.start), others: before ? [] : others(inClause, after.subject) };
+      if (before) return { subject: before.subject, strong: !weak && !contrast(clauseStart, start), others: others(inClause, before.subject) };
+    }
+    const earlier = mentions.filter((mention) => mention.end <= start);
+    const last = earlier.at(-1);
+    if (last) return { subject: last.subject, strong: false, distant: true, others: others(earlier, last.subject) };
+    const after = inClause.find((mention) => mention.start >= end);
+    return after && { subject: after.subject, strong: false, others: others(inClause, after.subject) };
+  }
 }
 
 // Words too common to stand for the name they are part of.

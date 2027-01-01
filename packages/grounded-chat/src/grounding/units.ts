@@ -30,11 +30,14 @@ export const UNITS: readonly UnitDefinition[] = [
   money('EUR', ['euros', 'euro'], ['€']),
   money('USD', ['dollars', 'dollar', 'bucks', 'us dollars', 'us-dollar'], ['us$', '$']),
   money('GBP', ['pounds sterling', 'pounds', 'pound', 'quid'], ['£']),
-  money('CHF', ['swiss francs', 'swiss franc', 'francs suisses', 'franc suisse', 'schweizer franken', 'franken', 'fr.', 'sfr']),
+  money('CHF', ['swiss francs', 'swiss franc', 'francs suisses', 'franc suisse', 'schweizer franken', 'franken', 'francs', 'franc', 'fr.', 'sfr']),
   money('JPY', ['yen'], ['¥']),
   money('CAD', ['canadian dollars'], ['ca$', 'c$']), money('AUD', ['australian dollars'], ['a$', 'au$']), money('NZD', [], ['nz$']),
   money('SGD', [], ['s$']), money('HKD', [], ['hk$']), money('INR', ['rupees'], ['₹']), money('CNY', ['yuan', 'rmb']),
-  money('SEK'), money('NOK'), money('DKK'), money('PLN', ['zł', 'zloty']), money('CZK', ['kč']), money('HUF'), money('TRY', [], ['₺']),
+  money('SEK'), money('NOK'), money('DKK'), money('PLN', ['zł', 'zloty']), money('CZK', ['kč']), money('HUF'), money('TRY', ['lira', 'liras'], ['₺']),
+  money('RUB', ['roubles', 'rouble', 'rubles', 'ruble', 'rubel'], ['₽']), money('THB', ['baht'], ['฿']), money('SAR', ['riyals', 'riyal']), money('UAH', ['hryvnia'], ['₴']), money('PHP', [], ['₱']), money('IDR', ['rupiah']), money('VND', ['dong'], ['₫']),
+  // Names several currencies share; `SHARED_NAMES` says which ones they can mean.
+  { ...money('crown', ['crowns', 'kronor', 'kronen', 'kroner', 'krona', 'krone', 'couronnes', 'couronne']), prefix: [] }, { ...money('peso', ['pesos']), prefix: [] },
   money('BRL', ['reais'], ['r$']), money('MXN'), money('ZAR'), money('AED'), money('KRW', ['won'], ['₩']), money('ILS', [], ['₪']),
   unit('money', 'money:cent', 'cent', undefined, ['cents', '¢', 'centimes', 'centime', 'pence']),
   unit('volume', 'volume', 'ml', 1, ['millilitres', 'millilitre', 'milliliters', 'milliliter', 'mls']),
@@ -66,7 +69,7 @@ export const UNITS: readonly UnitDefinition[] = [
   unit('area', 'area', 'km²', 10_000_000_000, ['km2', 'sq km', 'square kilometres', 'square kilometers', 'kilomètres carrés', 'quadratkilometer']),
   unit('area', 'sqft', 'sq ft', undefined, ['ft²', 'ft2', 'sqft', 'sq. ft', 'square feet', 'square foot', 'pieds carrés', 'quadratfuß']),
   unit('area', 'acre', 'acre', undefined, ['acres']),
-  unit('volume', 'volume', 'm³', 1_000_000, ['m3', 'cubic metres', 'cubic meters', 'mètres cubes', 'kubikmeter']),
+  unit('volume', 'volume', 'm³', 1_000_000, ['m3', 'cubic metres', 'cubic meters', 'cubic metre', 'cubic meter', 'mètres cubes', 'mètre cube', 'kubikmeter']),
   unit('energy', 'joule', 'kJ', 1, ['kilojoules', 'kilojoule']), unit('energy', 'joule', 'MJ', 1000, ['megajoules']),
   unit('energy', 'kcal', 'kcal', undefined, ['calories', 'calorie', 'kilocalories', 'kalorien', 'cal', 'cals']),
   unit('energy', 'watthour', 'Wh', 1, ['watt-hours', 'watt hours']), unit('energy', 'watthour', 'kWh', 1000, ['kilowatt-hours', 'kilowatt hours', 'kilowattheures', 'kilowattstunden', 'kilowattstunde']),
@@ -88,6 +91,9 @@ export const UNITS: readonly UnitDefinition[] = [
   unit('data', 'data', 'GB', 1_000_000, ['gigabytes', 'gigabyte', 'gigs', 'go']), unit('data', 'data', 'TB', 1_000_000_000, ['terabytes', 'terabyte', 'to']),
 ];
 
+/** The currencies a shared name can mean. */
+export const SHARED_NAMES: Readonly<Record<string, readonly string[]>> = { crown: ['SEK', 'NOK', 'DKK', 'CZK', 'ISK'], peso: ['MXN', 'PHP', 'ARS', 'CLP', 'COP'] };
+
 /** What a figure is counted over: "a month", "pro Jahr", "par personne". */
 export const PERIODS: Readonly<Record<string, { after: string[]; adjective: string[] }>> = {
   day: { after: ['per day', 'a day', 'each day', 'every day', 'by the day', 'par jour', 'pro tag', 'am tag', 'je tag', 'per night', 'a night', 'each night', 'every night', 'par nuit', 'la nuit', 'pro nacht', 'die nacht', 'je nacht'], adjective: ['daily', 'nightly', 'quotidien', 'quotidienne', 'täglich', 'tägliche'] },
@@ -95,7 +101,12 @@ export const PERIODS: Readonly<Record<string, { after: string[]; adjective: stri
   month: { after: ['per month', 'a month', 'each month', 'every month', 'by the month', 'par mois', 'le mois', 'pro monat', 'im monat', 'den monat', 'je monat', 'mo', 'pm'], adjective: ['monthly', 'mensuel', 'mensuelle', 'mensuels', 'mensuelles', 'monatlich', 'monatliche', 'monatlichen', 'monatlicher'] },
   year: { after: ['per year', 'a year', 'each year', 'every year', 'by the year', 'per annum', 'par an', 'par année', "l'an", "l'année", 'pro jahr', 'das jahr', 'im jahr', 'je jahr', 'yr', 'p.a.'], adjective: ['yearly', 'annual', 'annually', 'annuel', 'annuelle', 'annuels', 'annuelles', 'jährlich', 'jährliche', 'jährlichen', 'jährlicher'] },
   hour: { after: ['per hour', 'an hour', 'each hour', 'every hour', "de l'heure", 'par heure', 'pro stunde', 'die stunde', 'je stunde'], adjective: ['hourly', 'stündlich'] },
-  person: { after: ['per person', 'a person', 'per head', 'each person', 'per guest', 'par personne', 'par tête', 'pro person', 'pro kopf', 'je person', 'pp'], adjective: [] },
+  quarter: { after: ['per quarter', 'a quarter', 'each quarter', 'every quarter', 'every three months', 'every 3 months', 'par trimestre', 'pro quartal', 'im quartal', 'je quartal'], adjective: ['quarterly', 'trimestriel', 'trimestrielle', 'vierteljährlich'] },
+  'half-year': { after: ['per half-year', 'per half year', 'every six months', 'every 6 months', 'twice a year', 'per semester', 'par semestre', 'pro halbjahr', 'je halbjahr', 'im halbjahr'], adjective: ['half-yearly', 'semi-annual', 'semi-annually', 'biannual', 'biannually', 'semestriel', 'semestrielle', 'halbjährlich'] },
+  'two weeks': { after: ['per fortnight', 'a fortnight', 'every two weeks', 'every 2 weeks', 'every other week', 'alle zwei wochen'], adjective: ['fortnightly', 'bi-weekly', 'biweekly'] },
+  'two months': { after: ['every two months', 'every 2 months', 'every other month', 'tous les deux mois', 'alle zwei monate'], adjective: ['bi-monthly', 'bimonthly', 'bimestriel', 'bimestrielle', 'zweimonatlich'] },
+  person: { after: ['per person', 'a person', 'per head', 'each person', 'per guest', 'par personne', 'par tête', 'pro person', 'pro kopf', 'je person', 'per adult', 'par adulte', 'pro erwachsenem', 'pp'], adjective: [] },
+  child: { after: ['per child', 'a child', 'each child', 'par enfant', 'pro kind', 'je kind'], adjective: [] },
 };
 
 /** The canonical period a fact or a pack names, such as `month` for "per month" or "monthly". */

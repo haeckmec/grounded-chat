@@ -10,6 +10,13 @@ const typeOf = (value: unknown) => (value === null ? 'null' : Array.isArray(valu
 export function assertCheckableSchema(schema: Schema, tool: string): void {
   for (const [keyword, value] of Object.entries(schema)) {
     if (!NOTES.has(keyword) && !CHECKED.has(keyword)) throw new Error(`Tool "${tool}" uses the schema keyword "${keyword}", which grounded turns don't check. Use ${[...CHECKED].join(', ')}, or check it in the tool.`);
+    if (keyword === 'pattern') {
+      try {
+        new RegExp(String(value), 'u');
+      } catch (error) {
+        throw new Error(`Tool "${tool}" has a pattern that is no valid expression with the u flag: ${(error as Error).message}`);
+      }
+    }
     if (keyword === 'properties') for (const inner of Object.values(value as Record<string, Schema>)) assertCheckableSchema(inner, tool);
     if (keyword === 'items' || (keyword === 'additionalProperties' && typeof value === 'object')) assertCheckableSchema(value as Schema, tool);
     if (keyword === 'anyOf') for (const inner of value as Schema[]) assertCheckableSchema(inner, tool);

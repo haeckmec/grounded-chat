@@ -179,12 +179,13 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
       let turn: LlmTurn | undefined;
       let received = false;
       let spoke = false;
+      let characters = 0;
       try {
-        for await (const event of streamTurn(llm, messages, tools, modelOpts)) {
-          signal?.throwIfAborted();
+        for await (const event of untilAborted(streamTurn(llm, messages, tools, modelOpts), signal)) {
           if (event.type === 'done') turn = event.turn;
           else {
             received = true;
+            characters += event.text.length;
             spoke = show(gate.push(event.text)) || spoke;
           }
           // A stopped reply needs no more words from the model, but its last event carries what the call cost.
@@ -192,6 +193,8 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
         spoke = show(gate.end()) || spoke;
         return { turn: turn ?? {}, spoke };
       } catch (error) {
+        // The provider's count comes with the last event. Without it, about 4 characters make a token; leaving early must not be free.
+        if (!turn && (received || signal?.aborted)) tokensUsed += Math.ceil((characters + messages.reduce((sum, message) => sum + message.content.length, 0)) / 4);
         // Only before any text arrived: a half sentence may already sit in the gate.
         if (!(error instanceof LlmProviderError) || error.status !== 503 || providerRetries > 0 || received || reply) throw error;
         providerRetries++;
@@ -201,10 +204,10 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
     }
   }
 
-  async function runTool(call: ToolCall): Promise<unknown> {
+  async function runTool(call: ToolCall): Promise<string> {
     const fail = (kind: ToolFailure['kind'], detail: string, told: unknown) => {
       toolFailures.push({ tool: call.name, kind, detail });
-      return told;
+      return JSON.stringify(told);
     };
     const tool = tools.find((candidate) => candidate.name === call.name);
     if (!tool) return fail('unknown-tool', 'The pack has no such tool.', { error: 'There is no such tool.' });
@@ -227,6 +230,7 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
         }, timeoutMs);
       });
       const outcome = await Promise.race([pack.executeTool(call, { sessionId, userMessages, facts, snapshotsThisTurn, signal: timeout.signal }), ended]);
+      const payload = JSON.stringify(outcome.payload ?? null);
       if (outcome.snapshot) {
         const { key, value } = outcome.snapshot;
         const earlier = key === undefined ? -1 : snapshotsThisTurn.findIndex((entry) => entry.key === key);
@@ -237,7 +241,7 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
         facts = mergeFacts(facts, outcome.facts);
         newFacts.push([...outcome.facts]);
       }
-      return outcome.payload;
+      return payload;
     } catch (error) {
       signal?.throwIfAborted();
       // The model hears nothing of the reason: an error text can hold addresses, keys or someone else's words.
@@ -266,7 +270,7 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
       for (const call of turn.toolCalls) {
         toolCalls++;
         const payload = await runTool(call);
-        messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: JSON.stringify(payload ?? null) });
+        messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: payload });
       }
     }
 
@@ -282,6 +286,11 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
     if (tokensUsed > 0) await store.incrementTokenCount(sessionId, tokensUsed);
   }
 
+  const report = gate.report();
+  // Signed before anything is saved: a signer that fails must not leave a reply in the history that the reader was told had failed.
+  const receipt = await createReceipt({ sessionId, turn: session.messageCount, at: new Date(now()), reply, figures: report.figures });
+  const signed = options.signer ? await signReceipt(receipt, options.signer) : undefined;
+
   for (const snapshot of snapshotsThisTurn) await store.saveSnapshot(sessionId, snapshot.value, snapshot.key);
   const saved = newFacts.reduce<Fact[]>((all, added) => mergeFacts(all, added), []);
   // Facts first: a saved reply whose facts are missing would lose its figures on the next turn.
@@ -289,12 +298,10 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
   await store.appendMessage(sessionId, 'user', userMessage);
   await store.appendMessage(sessionId, 'assistant', reply);
 
-  const report = gate.report();
-  const receipt = await createReceipt({ sessionId, turn: session.messageCount, at: new Date(now()), reply, figures: report.figures });
   return {
     reply,
     receipt,
-    ...(options.signer ? { signed: await signReceipt(receipt, options.signer) } : {}),
+    ...(signed ? { signed } : {}),
     report,
     toolFailures,
     snapshotsThisTurn,
@@ -308,4 +315,31 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
       thinkingLevel: options.modelOpts?.thinkingLevel ?? null,
     },
   };
+}
+
+/** The same events, ending at once when the reader leaves, even if the model call ignores its signal. */
+async function* untilAborted<T>(events: AsyncIterable<T>, signal: AbortSignal | undefined): AsyncGenerator<T> {
+  const iterator = events[Symbol.asyncIterator]();
+  let leave: (() => void) | undefined;
+  const left = new Promise<never>((_, reject) => {
+    leave = () => reject(signal!.reason as Error);
+    signal?.addEventListener('abort', leave, { once: true });
+  });
+  left.catch(() => {});
+  let finished = false;
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      const next = await Promise.race([iterator.next(), left]);
+      if (next.done) {
+        finished = true;
+        return;
+      }
+      yield next.value;
+    }
+  } finally {
+    signal?.removeEventListener('abort', leave!);
+    // Not awaited: a stalled call would hold the turn open again.
+    if (!finished) void Promise.resolve(iterator.return?.()).catch(() => {});
+  }
 }

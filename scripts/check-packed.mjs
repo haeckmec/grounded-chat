@@ -34,4 +34,5 @@ run('npm', ['install', '--no-audit', '--no-fund'], app);
 run('npx', ['tsc', '--noEmit'], app);
 run('npx', ['vitest', 'run'], app);
 run('npx', ['tsx', 'scripts/conversation.ts'], app);
+run('npx', ['tsx', 'scripts/wrong-blend.ts'], app);
 process.stdout.write(`\nThe example ran on ${tarball} from ${work}.\n`);

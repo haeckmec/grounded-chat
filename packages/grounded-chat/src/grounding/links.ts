@@ -20,7 +20,7 @@ const REFERENCE = /\[([^[\]]+)\]\[[^[\]]*\]/gu;
 const DEFINITION = /^[ \t>]*\[[^[\]\n]+\]:[ \t]*\n?[ \t]*(\S+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*(?:\n|$)/gmu;
 const AUTOLINK = /<([a-z][a-z\d+.-]{1,31}:[^<>\s]*|[^<>\s@]+@[^<>\s]+)>/giu;
 const TAG = /<(?:!--[\s\S]*?(?:-->|$)|[/!?]?[a-z][^<>]*(?:>|$))/giu;
-const BARE = /(?:\b[a-z][a-z\d+.-]{1,31}:(?:\/\/|\\\\)|\bwww\.|(?<![\w:/])\/\/(?=[\w-]+\.)|\b(?:javascript|data|vbscript|file|mailto):)[^\s<>"'`\ue000-\uf8ff]+|(?<![\w@./-])(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,24}(?::\d+)?[/?][^\s<>"'`\ue000-\uf8ff]*/giu;
+const BARE = /(?:[a-z][a-z\d+.-]{1,31}:(?:\/\/|\\\\)|www\.|(?<![a-z\d:/])\/\/(?=[\w-]+\.)|(?<![a-z])(?:javascript|data|vbscript|file|mailto):)[^\s<>"'`\ue000-\uf8ff]+|(?<![a-z\d@./-])(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,24}(?::\d+)?[/?][^\s<>"'`\ue000-\uf8ff]*/giu;
 
 /** Whether an address is the app's own page, or an exact match with an address the facts carry. */
 export function isLinkAllowed(raw: string, known: ReadonlySet<string>, allow?: (url: string) => boolean): boolean {
@@ -95,7 +95,7 @@ export function guardLinks(raw: string, known: ReadonlySet<string>, policy: Link
     const rest = found.slice(url.length);
     return (allowed(url) ? keep(url) : (policy.replacement ?? '')) + rest;
   });
-  text = text.replace(/\]\(/gu, '] (').replace(/!\[/gu, '[').replace(/^([ \t>]*\[[^[\]\n]+\]):/gmu, '$1 :');
+  text = text.replace(/\]\(/gu, '] (').replace(/!\[/gu, '[').replace(/\]:/gu, '] :');
   text = text.replace(/\ue000(.)\ue001/gu, (_, code: string) => kept[code.charCodeAt(0) - 0xe100] ?? '');
   return { text, removed };
 }

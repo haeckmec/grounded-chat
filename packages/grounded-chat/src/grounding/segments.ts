@@ -16,10 +16,13 @@ export function nextCut(text: string, ended: boolean): number {
     if (/[。！？]/u.test(char)) {
       // Chinese and Japanese put no space after a full stop.
     } else if (/[.!?…]/u.test(char)) {
-      while (after < text.length && CLOSERS.test(text[after]!)) after++;
+      while (after < text.length && after < i + 64 && CLOSERS.test(text[after]!)) after++;
       if (after < text.length && !/\s/u.test(text[after]!)) continue;
     } else if (char !== '\n') continue;
-    while (after < text.length && /\s/u.test(text[after]!)) after++;
+    // Bounded, so that a flood of empty lines is not read again with every chunk.
+    const space = after + 64;
+    while (after < text.length && after < space && /\s/u.test(text[after]!)) after++;
+    if (after === space) return after;
     if (after >= text.length) return ended ? text.length : 0;
     const next = text[after]!;
     const before = text[i - 1] ?? '';

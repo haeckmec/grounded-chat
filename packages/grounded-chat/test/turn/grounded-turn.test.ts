@@ -11,6 +11,7 @@ import {
   type Fact,
   type GroundedPack,
   type GroundedTurnOptions,
+  type LlmPort,
   type ToolCall,
 } from '../../src/index.js';
 
@@ -104,7 +105,24 @@ describe('runGroundedTurn', () => {
     await expect(run('Go', { signal: leave.signal, onSegment: () => leave.abort() })).rejects.toThrow();
     expect(await store.listMessages(id)).toEqual([]);
     expect(await facts.listFacts(id)).toEqual([]);
-    expect((await store.getSession(id))?.tokenCount).toBe(30);
+    // 30 from the finished round and an estimate for the one that was left.
+    expect((await store.getSession(id))?.tokenCount).toBeGreaterThan(30);
+  });
+
+  it('ends when the reader leaves although the model call ignores its signal', async () => {
+    const leave = new AbortController();
+    const stalled: LlmPort = { complete: () => Promise.reject(new Error('unused')), stream: async function* () { yield { type: 'text', text: 'Hello there. Hel' } as const; await new Promise(() => {}); } };
+    const { run } = await setup({ llm: stalled });
+    await expect(run('Go', { signal: leave.signal, onSegment: () => setTimeout(() => leave.abort(new Error('left')), 1) })).rejects.toThrow('left');
+  });
+
+  it('saves nothing when the signer fails, and survives a payload that is no JSON', async () => {
+    const llm = () => createDummy([{ calls: [call('Plan A')] }, { text: 'Hello.' }]);
+    const broken = await setup({ llm: llm() });
+    await expect(broken.run('Hi', { signer: { keyId: 'k', privateKey: {} as CryptoKey } })).rejects.toThrow();
+    expect(await broken.store.listMessages(broken.id)).toEqual([]);
+    const big = await (await setup({ llm: llm() })).run('Hi', { pack: { ...pack, executeTool: async () => ({ payload: { n: 1n } }) } });
+    expect([big.reply, big.toolFailures?.[0]?.kind]).toEqual(['Hello.', 'failed']);
   });
 
   it('counts the tokens of a turn that failed', async () => {

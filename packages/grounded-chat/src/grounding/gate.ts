@@ -117,6 +117,8 @@ export function createGate(options: GateOptions): Gate {
   const replacement = policy.replacement ?? DEFAULT_GATE_REPLACEMENT;
   const maxReply = policy.maxReplyChars ?? 12_000;
   const secrets = createSecretCheck(policy.secrets);
+  // A second look at what is about to be shown: taking markup out can join the halves of a code.
+  const secretsShown = createSecretCheck(policy.secrets);
   const report: GateReport = { figures: [], blocked: [], removedLinks: [] };
   let buffer = '';
   let shown = '';
@@ -162,6 +164,7 @@ export function createGate(options: GateOptions): Gate {
     if (decision === 'stop') return stop('pack', policy.withheld ?? DEFAULT_WITHHELD);
     const segment = typeof decision === 'object' ? { text: decision.replace, figures: [] } : checked.segment;
     if (!segment.text) return [];
+    if (secretsShown.found(segment.text)) return stop('secret', policy.withheld ?? DEFAULT_WITHHELD);
     const offset = shown.length;
     shown += segment.text;
     const figures = segment.figures.map((figure) => ({ ...figure, start: figure.start + offset, end: figure.end + offset }));
@@ -176,7 +179,7 @@ export function createGate(options: GateOptions): Gate {
     // Digits inside a name ("Plan 500") and inside an address are not figures.
     let readable = view.text;
     for (const mention of mentions) readable = readable.slice(0, mention.start) + 'x'.repeat(mention.end - mention.start) + readable.slice(mention.end);
-    readable = readable.replace(/\]\([^()\s]*\)|<?\b[a-z][a-z\d+.-]*:\/\/\S+|(?<=^|\s)\/[\w/#?=&.%:-]+/giu, (address) => 'x'.repeat(address.length));
+    readable = readable.replace(/\]\([^()\s]*\)|<?\b[a-z][a-z\d+.-]*:\/\/\S+|(?<=^|\s)\/(?!\d)[\w/#?=&.%:-]+/giu, (address) => 'x'.repeat(address.length));
     const at = (rawIndex: number) => view.starts.findIndex((start) => start >= rawIndex);
     const found = ready.reader.read(text, { ...view, text: readable }).filter((quantity) => {
       // "the 10-day pass", "the 20ft one": part of a name the facts use, unless a fact states the figure too.
@@ -302,15 +305,18 @@ export function createGate(options: GateOptions): Gate {
     if (policy.subjects === 'off') return settle(matches[0]!);
 
     const column = row?.columnOf(start);
-    const governed = column ? { subject: column, strong: true, others: [] as string[] } : ready.subjects.governing(text, start, start + quantity.text.length, mentions);
+    const governed = column ? { subject: column, strong: true, others: [] as string[], alike: undefined, distant: false } : ready.subjects.governing(text, start, start + quantity.text.length, mentions);
     const owns = (subject: string) => matches.find((match) => match.fact.subject !== undefined && ready.subjects.idOf(match.fact.subject) === subject);
     const general = matches.find((match) => match.fact.subject === undefined);
     if (governed) {
       const own = owns(governed.subject);
+      const alike = governed.alike;
+      if (own && alike && ready.subjects.ofFacts.has(alike) && !owns(alike)) return settle(own, 'subject', alike);
       if (own) return settle(own);
       // A fact without a subject is true of all of them.
       if (general) return settle(general);
       const other = governed.others.map(owns).find(Boolean);
+      if (other && alike && ready.subjects.ofFacts.has(alike) && !owns(alike)) return settle(other, 'subject', alike);
       if (other && !governed.strong && governed.distant) return settle(other);
       if (governed.strong && !other && policy.subjects !== 'flag') return { verdict: 'replaced', reason: 'subject', named: governed.subject };
       return settle(other ?? matches[0]!, 'subject', governed.subject);

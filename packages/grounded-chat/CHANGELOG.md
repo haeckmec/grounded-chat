@@ -1,5 +1,21 @@
 # @haeckmec/grounded-chat
 
+## 0.2.0
+
+### Minor Changes
+
+- Grounded turns. In 0.1, a figure passed when a tool had returned the same number, so Plan A's price could be given to Plan B. `runGroundedTurn` compares value, unit, period and subject with the facts the tools returned.
+
+  - **Gate:** `createGate` and `checkText` check prices, measures, percentages and durations in English, French and German, sentence by sentence, while the reply streams. They also take out links the facts don't carry, every image, and replies that copy their instructions.
+  - **Receipts:** every grounded turn ends with what each figure rests on. `signReceipt` and `verifyReceipt` let anyone with the public key check a copy of the reply later.
+  - **Turns that hold up:** tool arguments are checked against the schema, a failing or hanging tool no longer ends the turn, a reader who leaves stops the model call, and a failed turn still counts its tokens.
+  - **Interface:** `GroundedText` and the widget mark checked figures and list their sources. `chatEventStream` serves the stream they read.
+  - **Evals:** `runHostileSuite` attacks a pack's own facts without a model call. `gradeReply` gives the judge's reason, `createJudgeSampler` grades a share of live turns, `ruleGrader` replaces the judge in CI, `assertThresholds` fails a build. `agreement` also reports the true positive rate, kappa and verdicts with too few labels.
+  - **Ports:** `fallbackLlm` moves to the next model when one is busy; `ModelOpts.signal` cancels a call.
+  - **Fixed for everyone:** the streaming guard took 9 seconds of CPU for a reply of 1,000 number words. It now reads each part once, with the same output.
+
+  `runTurn` and every export of 0.1 keep working. See `docs/upgrade-0.2.md`.
+
 ## 0.1.1
 
 ### Patch Changes

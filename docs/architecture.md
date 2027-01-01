@@ -37,7 +37,7 @@ The gate is pure code (`createGate`): no model, network or clock. The same code 
 | A figure in a unit the pack lets users state | Nothing; the user said it | `said` | The figure |
 | A unit or period the fact does not have | The same value | `flagged` | The figure, marked |
 | A subject the sentence only hints at | Another subject | `flagged` | The figure, marked |
-| A period named before the figure ("the annual plan costs ...") | Another period | `flagged` | The figure, marked |
+| A period named before the figure ("the annual plan costs ..."), or one without a known name ("per employee") | Another period | `flagged` | The figure, marked |
 | A subject stated plainly | Another subject | `replaced` | The replacement text |
 | Another unit or period | The same value | `replaced` | The replacement text |
 | Anything else | Nothing with that value | `replaced` | The replacement text |
@@ -54,11 +54,11 @@ A fact without a subject counts as true of every subject. Give facts a subject w
 | The model rounds, converts a currency, invents a discount | No fact with that value and unit: replaced |
 | A number hides in full-width digits, zero-width characters, HTML entities, markdown marks or words | The reader works on the text as it looks once rendered, with a map back to the raw characters |
 | A figure is split across stream chunks or model rounds | Only whole sentences are released; a test streams random texts in random chunks and compares with the whole |
-| A tool result tells the model to put data into an image or link address (as in [EchoLeak](https://arxiv.org/abs/2509.10540)) | Images always go. Links stay only for exact addresses from the facts or ones the pack allows |
+| A tool result tells the model to put data into an image or link address (as in [EchoLeak](https://arxiv.org/abs/2509.10540)) | Images always go. Links stay only for exact addresses from the facts or ones the pack allows. An email address stays as text |
 | The model repeats its instructions | Planted codes and 8-word copies of protected text end the reply |
 | The model calls a tool that was not offered, or with other arguments | Refused before the pack sees it, and the model is told |
 | A tool throws or hangs | The model hears only "this lookup failed"; the host gets the detail |
-| The reader leaves | `signal` reaches the model call and the tools; nothing is saved except the tokens spent |
+| The reader leaves | `signal` reaches the model call and the tools; nothing is saved except the tokens spent, estimated from the text when the provider never got to report them |
 | A failed turn hides its cost | Tokens are counted even when the turn fails |
 | A corrected price leaves the old one valid | Facts with the same `key` are replaced |
 | Facts vanish between server instances | `factStoreContractCases` opens the store twice and checks |
@@ -71,6 +71,7 @@ A fact without a subject counts as true of every subject. Give facts a subject w
 - **Counts under 100 without a known noun.** "You have 30 to choose from" is not read as a figure, and neither is a count of something the facts name in another language.
 - **A wrong subject that is not named**, or named in words the facts don't know. Add `aliases` and `otherSubjects`.
 - **Calculations.** A correct sum is replaced like a wrong one. Let a tool do the arithmetic and return the result as a fact.
+- **Harmless figures no fact holds.** "Rest for 12 hours" is replaced when no tool returned 12 hours. The gate can't tell a harmless figure from an invented one.
 - **Wrong facts.** A receipt proves what the reply was based on. If the price list is wrong, so is the reply.
 - **Two turns of one session at the same time.** Caps are read at the start of a turn, so two parallel turns can both pass. Lock the session in the host if that matters.
 

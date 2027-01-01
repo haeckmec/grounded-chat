@@ -29,7 +29,14 @@ The gate lives in [`gate.ts`](packages/grounded-chat/src/grounding/gate.ts), the
 
 ### How well it works
 
-@@MEASURE@@
+On 120 sentences the gate had never seen, half of them wrong:
+
+| | 0.1.1 | 0.2 |
+|---|---|---|
+| Wrong sentences the reader sees unmarked, of 60 | 38 | **2** |
+| True sentences that lose a figure, of 60 | 16 | **8** |
+
+Of the 58 wrong ones it caught, 0.2 replaced 44 and marked 14. The sentences are scripted, no live model wrote them. [How it was measured](docs/measurements.md) has all 3 sets, the misses and the spoiled sentences.
 
 ### What it misses
 
