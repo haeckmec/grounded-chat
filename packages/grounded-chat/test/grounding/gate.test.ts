@@ -184,9 +184,12 @@ describe('names the pack adds', () => {
     const read = (text: string) => checkText(text, { facts, policy: { otherSubjects: ['child'] } }).figures[0]!;
     expect(read('For your child, the total is 3988 EUR.')).toMatchObject({ verdict: 'replaced', reason: 'subject', named: 'child' });
     const noTotal: Fact[] = [{ label: 'None', subject: 'household', aliases: ['the total'], value: 0, unit: 'none' }, facts[1]!];
-    expect(checkText('For the spouse, the total is 2100 EUR.', { facts: noTotal }).figures[0]!.verdict).toBe('grounded');
+    expect(checkText('For the spouse, the total is 2100 EUR.', { facts: noTotal }).figures[0]!.verdict).toBe('flagged');
     const plans: Fact[] = [['Plan A', 500], ['Plan B', 600]].map(([subject, value]) => ({ label: 'Price', subject: String(subject), aspect: 'price', value: Number(value), unit: 'EUR' }));
     expect(checkText('For Plan A, Plan B has a price of 500 EUR.', { facts: plans }).figures[0]!.verdict).toBe('replaced');
+    const dollars: Fact[] = [plans[0]!, { ...plans[1]!, unit: 'USD' }];
+    expect(checkText('For Plan A, Plan B has a price of 500 EUR.', { facts: dollars }).figures[0]!.verdict).toBe('replaced');
+    expect(checkText('For Plan A, Plan C costs 500 EUR.', { facts: [plans[0]!], policy: { otherSubjects: ['Plan C'] } }).figures[0]!.verdict).toBe('flagged');
     expect(read('For the household, the total is 3988 EUR.').verdict).toBe('grounded');
   });
 

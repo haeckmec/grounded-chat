@@ -416,9 +416,6 @@ export function createGate(options: GateOptions): Gate {
       if (own && alike && ready.subjects.ofFacts.has(alike) && !owns(alike)) return settle(own, 'subject', alike);
       // "For Plan C, the total is ...": the facts say nothing of Plan C, so the total is not its own either.
       if (own && governed.topic && !ready.subjects.ofFacts.has(governed.topic)) return policy.subjects === 'flag' ? settle(own, 'subject', governed.topic) : { verdict: 'replaced', reason: 'subject', named: governed.topic };
-      // ... and "For Plan A, the total is ..." is Plan A's, when no source states a total in this unit.
-      const ofTopic = governed.topic && !own ? owns(governed.topic) : undefined;
-      if (ofTopic && !ready.facts.some((fact) => fact.subject !== undefined && ready.subjects.idOf(fact.subject) === governed.subject && fact.unit === ofTopic.fact.unit)) return settle(ofTopic);
       if (own) return settle(own);
       // A fact without a subject is true of all of them.
       if (general) return settle(general);
