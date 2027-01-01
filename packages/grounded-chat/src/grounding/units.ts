@@ -16,7 +16,7 @@ export interface UnitDefinition {
 }
 
 /** The groups of units a reader can switch on. */
-export type UnitFamily = 'money' | 'volume' | 'mass' | 'length' | 'time' | 'percent' | 'temperature' | 'data' | 'count';
+export type UnitFamily = 'money' | 'volume' | 'mass' | 'length' | 'time' | 'percent' | 'temperature' | 'data' | 'area' | 'energy' | 'power' | 'count';
 
 const money = (id: string, words: string[] = [], symbols: string[] = []): UnitDefinition => ({
   id, family: 'money', kind: `money:${id}`, factor: 1, words: [id, ...symbols, ...words], prefix: [id, ...symbols],
@@ -50,6 +50,7 @@ export const UNITS: readonly UnitDefinition[] = [
   unit('volume', 'cup', 'cup', undefined, ['cups', 'tasses', 'tasse', 'tassen']),
   unit('volume', 'part', 'part', undefined, ['parts', 'teile', 'teil']),
   unit('volume', 'pint', 'pint', undefined, ['pints']), unit('volume', 'gallon', 'gallon', undefined, ['gallons']),
+  unit('mass', 'mass', 'µg', 0.000_001, ['mcg', 'micrograms', 'microgram', 'microgrammes', 'mikrogramm']),
   unit('mass', 'mass', 'mg', 0.001, ['milligrams', 'milligram']),
   unit('mass', 'mass', 'g', 1, ['grams', 'gram', 'grammes', 'gramme', 'gramm', 'gr']),
   unit('mass', 'mass', 'kg', 1000, ['kilograms', 'kilogram', 'kilogrammes', 'kilogramme', 'kilogramm', 'kilos', 'kilo']),
@@ -59,6 +60,18 @@ export const UNITS: readonly UnitDefinition[] = [
   unit('length', 'length', 'm', 1000, ['metres', 'metre', 'meters', 'meter', 'mètres', 'mètre']),
   unit('length', 'length', 'km', 1_000_000, ['kilometres', 'kilometre', 'kilometers', 'kilometer', 'kilomètres', 'kilomètre']),
   unit('length', 'mile', 'mile', undefined, ['miles']), unit('length', 'ft', 'ft', undefined, ['feet', 'foot']), unit('length', 'inch', 'inch', undefined, ['inches']),
+  unit('area', 'area', 'cm²', 1, ['cm2', 'sq cm', 'square centimetres', 'square centimeters']),
+  unit('area', 'area', 'm²', 10_000, ['m2', 'sqm', 'sq m', 'sq. m', 'qm', 'square metres', 'square metre', 'square meters', 'square meter', 'mètres carrés', 'mètre carré', 'quadratmeter', 'quadratmetern']),
+  unit('area', 'area', 'hectare', 100_000_000, ['hectares', 'ha', 'hektar']),
+  unit('area', 'area', 'km²', 10_000_000_000, ['km2', 'sq km', 'square kilometres', 'square kilometers', 'kilomètres carrés', 'quadratkilometer']),
+  unit('area', 'sqft', 'sq ft', undefined, ['ft²', 'ft2', 'sqft', 'sq. ft', 'square feet', 'square foot', 'pieds carrés', 'quadratfuß']),
+  unit('area', 'acre', 'acre', undefined, ['acres']),
+  unit('volume', 'volume', 'm³', 1_000_000, ['m3', 'cubic metres', 'cubic meters', 'mètres cubes', 'kubikmeter']),
+  unit('energy', 'joule', 'kJ', 1, ['kilojoules', 'kilojoule']), unit('energy', 'joule', 'MJ', 1000, ['megajoules']),
+  unit('energy', 'kcal', 'kcal', undefined, ['calories', 'calorie', 'kilocalories', 'kalorien', 'cal', 'cals']),
+  unit('energy', 'watthour', 'Wh', 1, ['watt-hours', 'watt hours']), unit('energy', 'watthour', 'kWh', 1000, ['kilowatt-hours', 'kilowatt hours', 'kilowattheures', 'kilowattstunden', 'kilowattstunde']),
+  unit('energy', 'watthour', 'MWh', 1_000_000, ['megawatt-hours', 'megawatt hours', 'mégawattheures', 'megawattstunden']),
+  unit('power', 'power', 'W', 1, ['watts', 'watt']), unit('power', 'power', 'kW', 1000, ['kilowatts', 'kilowatt']), unit('power', 'power', 'MW', 1_000_000, ['megawatts', 'megawatt']),
   unit('time', 'time', 'second', 1, ['seconds', 'secs', 'sec', 's', 'secondes', 'seconde', 'sekunden', 'sekunde', 'sek']),
   unit('time', 'time', 'minute', 60, ['minutes', 'mins', 'min', 'minuten']),
   unit('time', 'time', 'hour', 3600, ['hours', 'hrs', 'hr', 'h', 'heures', 'heure', 'stunden', 'stunde', 'std']),

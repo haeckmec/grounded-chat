@@ -1,5 +1,5 @@
 import type { QuantityReader } from './quantities.js';
-import { periodId } from './units.js';
+import { PERIODS, periodId } from './units.js';
 
 /** Something a tool or a document states: the only thing a figure in a reply can rest on. */
 export interface Fact {
@@ -41,6 +41,6 @@ export function canonicalFact(fact: Fact, reader: QuantityReader): Fact {
   return {
     ...fact,
     ...(fact.unit === undefined ? {} : { unit: reader.unitId(fact.unit) }),
-    ...(fact.per === undefined ? {} : { per: periodId(fact.per) }),
+    ...(fact.per === undefined ? {} : { per: PERIODS[periodId(fact.per)] ? periodId(fact.per) : reader.unitId(fact.per) }),
   };
 }

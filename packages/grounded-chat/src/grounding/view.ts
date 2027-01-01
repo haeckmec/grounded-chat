@@ -85,6 +85,8 @@ export function readingView(raw: string): ReadingView {
       if (RAISED.test(char)) {
         // A raised digit after a digit is a power or a footnote: marked, so the number before it is not read as plain.
         if (/\d$/.test(text)) put(`^${char.normalize('NFKC')}`, at, next);
+        // "m²" keeps its square: without it, an area reads as a length.
+        else if ((char === '²' || char === '³') && /(?:m|ft|yd)$/iu.test(text)) put(char, at, next);
         else if (!/\p{L}$/u.test(text)) put(char.normalize('NFKC'), at, next);
       } else put(readOne(char), at, next);
     }

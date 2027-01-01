@@ -13,6 +13,7 @@ export {
   type UseGroundedChatOptions,
 } from './use-grounded-chat.js';
 export { ChatWidget, type ChatWidgetProps, type MessageRenderer, type RendererContext, type WidgetTheme } from './chat-widget.js';
+export { DEFAULT_GROUNDED_TEXT_STRINGS, FRENCH_GROUNDED_TEXT_STRINGS, GroundedText, type GroundedTextProps, type GroundedTextStrings } from './grounded-text.js';
 export { DEFAULT_WIDGET_CLASSES, type WidgetClassNames } from './class-names.js';
 export { DEFAULT_WIDGET_STRINGS, FRENCH_WIDGET_STRINGS, type WidgetStrings } from './strings.js';
 export { Toast } from './toast.js';

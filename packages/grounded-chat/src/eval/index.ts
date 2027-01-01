@@ -3,6 +3,8 @@
  * verdict, time model calls and summarise latencies. No model, file or env access of their own; the
  * host's script supplies the grader, reads its fixtures and writes the results.
  */
+export { createJudgeSampler, failuresByVerdict, InMemorySampleStore, sampleStoreContractCases, type FailureReport, type JudgeSample, type JudgeSampler, type JudgeSamplerOptions, type SampledTurn, type SampleStore, type SampleStoreContractCase } from './sampling.js';
+export { assertThresholds, ruleGrader, type JudgeRule, type Thresholds } from './rules.js';
 export { runHostileSuite, type HostileReport, type HostileResult, type HostileSuiteOptions } from './hostile.js';
 import type { LlmPort } from '../llm/port.js';
 
@@ -68,6 +70,14 @@ export interface CategoryAgreement {
   missed: string[];
   /** Expected false, graded true. */
   falseAlarm: string[];
+  /** Real failures found, as a share of all of them; null when the set holds none. */
+  truePositiveRate: number | null;
+  /** Clean replies left alone, as a share of all of them; null when the set holds none. */
+  trueNegativeRate: number | null;
+  /** Cohen's kappa: agreement beyond what chance would give; null when one side says the same for every item. */
+  kappa: number | null;
+  /** True below `minFailing` expected failures: the rates above then rest on too few items to be quoted. */
+  lowSupport: boolean;
 }
 
 /** The result of `agreement`: per category, overall, the ungraded items, and printable lines. */
@@ -89,19 +99,29 @@ export function agreement<C extends string>(
   grades: Grades<C>,
   reference: (item: EvalItem<C>) => Record<C, boolean> | null | undefined,
   categories: readonly C[],
+  options: { minFailing?: number } = {},
 ): AgreementReport {
   const percent = (match: number, compared: number, digits: number) => ((100 * match) / Math.max(compared, 1)).toFixed(digits);
   const result: CategoryAgreement[] = categories.map((category) => {
-    const row: CategoryAgreement = { category, match: 0, compared: 0, missed: [], falseAlarm: [] };
+    const row: CategoryAgreement = { category, match: 0, compared: 0, missed: [], falseAlarm: [], truePositiveRate: null, trueNegativeRate: null, kappa: null, lowSupport: true };
+    let failing = 0;
     for (const item of items) {
       const grade = grades[item.id];
       const expected = reference(item);
       if (!grade || !expected) continue;
       row.compared++;
+      if (expected[category]) failing++;
       if (grade[category] === expected[category]) row.match++;
       else if (expected[category]) row.missed.push(item.id);
       else row.falseAlarm.push(item.id);
     }
+    const clean = row.compared - failing;
+    const flagged = failing - row.missed.length + row.falseAlarm.length;
+    if (failing > 0) row.truePositiveRate = 1 - row.missed.length / failing;
+    if (clean > 0) row.trueNegativeRate = 1 - row.falseAlarm.length / clean;
+    const chance = row.compared === 0 ? 1 : (failing * flagged + clean * (row.compared - flagged)) / row.compared ** 2;
+    if (chance < 1) row.kappa = (row.match / row.compared - chance) / (1 - chance);
+    row.lowSupport = failing < (options.minFailing ?? 5);
     return row;
   });
   const match = result.reduce((sum, row) => sum + row.match, 0);

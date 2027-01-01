@@ -31,9 +31,11 @@ export interface Subjects {
 }
 
 // A word that sets the named thing against the figure's own: "unlike Plan A, it costs ...".
-const CONTRAST = /(?<![\p{L}])(?:unlike|than|versus|vs|compared|comparison|instead|rather|not|isn't|doesn't|never|except|excluding|without|contrary|whereas|while|cheaper|dearer|pricier|replaces?|replacing|contrairement|plutôt|sans|pas|comparé|comparée|comparaison|tandis|anders|statt|anstelle|nicht|kein|keine|ohne|gegenüber|verglichen|vergleich|gegensatz|während|günstiger|teurer|als)(?![\p{L}])/iu;
+const CONTRAST = /(?<![\p{L}])(?:unlike|than|against|gegen|contre|versus|vs|compared|comparison|instead|rather|not|isn't|doesn't|never|except|excluding|without|contrary|whereas|while|cheaper|dearer|pricier|replaces?|replacing|contrairement|plutôt|sans|pas|comparé|comparée|comparaison|tandis|anders|statt|anstelle|nicht|kein|keine|ohne|gegenüber|verglichen|vergleich|gegensatz|während|günstiger|teurer|als)(?![\p{L}])/iu;
 const CLAUSE_END = /[;—–()\n]|,(?!\d)|[.!?](?=\s)|\s(?:but|whereas|while|mais|tandis que|aber|während)\s/giu;
 const BOUND_TO = /^\s*(?:each\s|a\s(?:month|year|day)\s)?(?:for|on|with|of|in|pour|avec|de|für|bei|mit)\s(?:the\s|an?\s|une?\s|le\s|la\s|l'|d[eia][nsemr]\s|die\s|ein\p{L}{0,2}\s)?$/iu;
+
+const TOPIC = /^[^\p{L}\d]*(?:(?:and|but|et|mais|und|aber)\s)?(?:for|with|on|pour|avec|sur|für|mit|bei)\s(?:the\s|le\s|la\s|l'|d[eia][nsemr]\s|die\s)?$/iu;
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]+');
 
@@ -98,6 +100,9 @@ export function createSubjects(facts: readonly Fact[], otherNames: readonly stri
       const inClause = mentions.filter((mention) => mention.start >= clauseStart && mention.end <= clauseEnd);
       // A full name in the clause decides before any part of one.
       for (const weak of [false, true]) {
+        // "For Plan B, you pay ...": the comma does not end what the sentence is about.
+        const topic = weak ? mentions.find((mention) => !mention.weak && TOPIC.test(text.slice(0, mention.start)) && /^[*_]*,\s*$/u.test(text.slice(mention.end, clauseStart))) : undefined;
+        if (topic) return { subject: topic.subject, strong: !contrast(clauseStart, start), others: others(inClause, topic.subject) };
         const candidates = inClause.filter((mention) => Boolean(mention.weak) === weak);
         const before = candidates.filter((mention) => mention.end <= start).at(-1);
         const after = candidates.find((mention) => mention.start >= end);

@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { readServerSentEvents } from '../client/sse.js';
+import type { ReceiptFigure } from '../grounding/receipt.js';
 import type { QuickReply } from '../intake/plan.js';
 
 /** A text message on screen. `streamId` marks what one streamed turn added. */
@@ -7,6 +8,8 @@ export interface TextMessageView {
   type: 'text';
   role: 'user' | 'assistant';
   content: string;
+  /** What the figures in `content` rest on, when the endpoint runs grounded turns. */
+  figures?: readonly ReceiptFigure[] | undefined;
   streamId?: number | undefined;
 }
 
@@ -25,6 +28,8 @@ export type ChatMessageView = TextMessageView | CustomMessageView;
 export interface ChatDoneEvent {
   sessionId: string;
   reply: string;
+  /** The figures of a grounded turn's receipt; offsets point into `reply`. */
+  figures?: ReceiptFigure[] | undefined;
   suggestedReplies?: QuickReply[] | undefined;
 }
 
@@ -125,14 +130,16 @@ export function useGroundedChat(options: UseGroundedChatOptions): GroundedChat {
 
     const streamId = ++streamCounterRef.current;
     let streamedText = '';
+    let streamedFigures: readonly ReceiptFigure[] = [];
     // Every update rebuilds from `streamedText` rather than appending to state, so a state updater
     // that React runs twice still produces the same transcript.
-    const showText = (content: string) =>
+    const showText = (content: string, figures: readonly ReceiptFigure[]) =>
       setMessages((prev) => {
         const index = prev.findIndex((m) => m.type === 'text' && m.streamId === streamId);
-        if (index === -1) return [...prev, { type: 'text', role: 'assistant', content, streamId }];
+        const message: TextMessageView = { type: 'text', role: 'assistant', content, streamId, ...(figures.length > 0 ? { figures } : {}) };
+        if (index === -1) return [...prev, message];
         const next = [...prev];
-        next[index] = { type: 'text', role: 'assistant', content, streamId };
+        next[index] = message;
         return next;
       });
     const dropTurn = () => setMessages((prev) => prev.filter((m) => m.streamId !== streamId));
@@ -156,14 +163,16 @@ export function useGroundedChat(options: UseGroundedChatOptions): GroundedChat {
       for await (const { event, data } of readServerSentEvents(response.body)) {
         if (generationRef.current !== generation) return;
         if (event === 'delta') {
-          streamedText += (data as { text: string }).text;
+          const delta = data as { text: string; figures?: ReceiptFigure[] };
+          streamedText += delta.text;
+          if (delta.figures) streamedFigures = [...streamedFigures, ...delta.figures];
           setStreaming(true);
-          showText(streamedText);
+          showText(streamedText, streamedFigures);
         } else if (event === 'done') {
           const done = data as ChatDoneEvent;
           finished = true;
           setSessionId(done.sessionId);
-          showText(done.reply);
+          showText(done.reply, done.figures ?? (done.reply === streamedText ? streamedFigures : []));
           setSuggestedReplies(done.suggestedReplies);
         } else if (event === 'error') {
           finished = true;

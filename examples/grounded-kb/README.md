@@ -6,10 +6,12 @@ A complete pack on a synthetic tea-blend knowledge base, consuming `@haeckmec/gr
 | --- | --- |
 | `src/kb.ts` | The knowledge base: blends with measures, substitutes, one untested blend |
 | `src/pack.ts` | The `TurnPack`: two tools, `measureFigures`, a one-slot `IntakePlan`, canaries, the "untested riff" rule, a `JudgeSpec` with its own verdict |
+| `src/grounded.ts` | The same pack for `runGroundedTurn`: facts instead of bare numbers, links and leaks covered |
 | `src/dummy.ts` | The scripted model the tests and the conversation run on |
 | `src/server.ts` | The chat endpoint (SSE, a custom `recipe` event) and the admin handlers, as Web handlers |
 | `src/ui.tsx` | The widget with a recipe card renderer, and the admin with three panels |
 | `scripts/conversation.ts` | The scripted conversation; `npm run conversation` prints it and fails on any mismatch |
+| `scripts/wrong-blend.ts` | The right measure under the wrong name, through both turns; `npm run wrong-blend` |
 
 Every test runs on the dummy adapter: the conversation word for word, the LLM and store contracts, the chat endpoint, a refusal per admin endpoint, the UI against the in-memory server, and a labelled set for the pack's verdict through `/eval`.
 

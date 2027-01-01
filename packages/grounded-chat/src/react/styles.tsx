@@ -5,10 +5,10 @@
  * Variables, with their defaults:
  * --gc-bg #ffffff, --gc-fg #18181b, --gc-muted #71717a, --gc-border #e4e4e7, --gc-surface #f4f4f5,
  * --gc-primary #18181b, --gc-primary-fg #ffffff, --gc-error #dc2626, --gc-radius 1rem,
- * --gc-font inherit, --gc-max-width 42rem.
+ * --gc-font inherit, --gc-max-width 42rem, --gc-mark currentColor, --gc-mark-warn #b45309.
  */
 export const GROUNDED_CHAT_CSS = `
-.gc-root{--gc-bg:#ffffff;--gc-fg:#18181b;--gc-muted:#71717a;--gc-border:#e4e4e7;--gc-surface:#f4f4f5;--gc-primary:#18181b;--gc-primary-fg:#ffffff;--gc-error:#dc2626;--gc-radius:1rem;--gc-font:inherit;--gc-max-width:42rem;
+.gc-root{--gc-bg:#ffffff;--gc-fg:#18181b;--gc-muted:#71717a;--gc-border:#e4e4e7;--gc-surface:#f4f4f5;--gc-primary:#18181b;--gc-primary-fg:#ffffff;--gc-error:#dc2626;--gc-radius:1rem;--gc-font:inherit;--gc-max-width:42rem;--gc-mark:currentColor;--gc-mark-warn:#b45309;
   display:flex;flex-direction:column;height:100vh;max-width:var(--gc-max-width);margin:0 auto;background:var(--gc-bg);color:var(--gc-fg);font-family:var(--gc-font)}
 .gc-header{display:flex;align-items:center;justify-content:space-between;padding:.75rem 1rem;border-bottom:1px solid var(--gc-border)}
 .gc-brand,.gc-actions{display:flex;align-items:center;gap:.5rem}
@@ -23,6 +23,18 @@ export const GROUNDED_CHAT_CSS = `
 .gc-bubble{display:inline-block;max-width:80%;padding:.5rem .75rem;border-radius:var(--gc-radius);font-size:.875rem;white-space:pre-wrap}
 .gc-bubble-user{background:var(--gc-primary);color:var(--gc-primary-fg)}
 .gc-bubble-assistant{background:var(--gc-surface);color:var(--gc-fg)}
+.gc-figure{cursor:pointer;border-radius:2px;text-decoration:underline solid var(--gc-mark,currentColor) 1px;text-underline-offset:.2em}
+.gc-figure-converted{text-decoration-style:double}
+.gc-figure-said{text-decoration:none}
+.gc-figure-flagged{text-decoration:underline wavy var(--gc-mark-warn,#b45309) 1px}
+.gc-figure-replaced{font-style:italic;text-decoration:underline dashed var(--gc-mark-warn,#b45309) 1px}
+.gc-figure:focus-visible,.gc-receipt-toggle:focus-visible,.gc-receipt-entry:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.gc-receipt{display:block;white-space:normal}
+.gc-receipt-toggle{min-height:2.75rem;margin:.25rem 0 -.5rem;padding:0;border:0;background:none;color:inherit;font:inherit;font-size:.75rem;text-decoration:underline dotted;text-underline-offset:.2em;cursor:pointer}
+.gc-receipt-list{margin:.5rem 0 0;padding:0;list-style:none;font-size:.75rem}
+.gc-receipt-entry{padding:.5rem 0;border-top:1px solid var(--gc-border,#e4e4e7)}
+.gc-receipt-note{display:block}
+.gc-receipt a{color:inherit}
 .gc-typing{font-size:.875rem;color:var(--gc-muted)}.gc-error{font-size:.875rem;color:var(--gc-error)}
 .gc-replies{padding:0 1rem .5rem}.gc-replies-label{margin:0 0 .5rem;font-size:.75rem;color:var(--gc-muted)}
 .gc-pills{display:flex;flex-wrap:wrap;gap:.5rem}

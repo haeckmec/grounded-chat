@@ -8,52 +8,46 @@ See the repository README for the `.npmrc`. Then `npm install --save-exact @haec
 
 ## 2. Write the pack
 
-A pack is everything domain-specific: tools, the system prompt, which figures the guard checks, and what a reply may state.
+A pack is everything domain-specific: tools, the system prompt, and how replies are checked.
 
 ```ts
-import { measureFigures, type TurnPack } from '@haeckmec/grounded-chat';
+import type { GroundedPack } from '@haeckmec/grounded-chat';
 
-export const pack: TurnPack<{ name: string }> = {
+export const pack: GroundedPack = {
   tools: [{ name: 'lookup', description: 'Look up a record by name.', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } }],
-  systemPrompt: () => 'Answer from the lookup tool only. State a measure only as the tool returned it.',
-  figureClass: measureFigures, // or leave it out: money is the default
-  replacement: "a measure I can't confirm",
+  systemPrompt: () => 'Answer from the lookup tool only.',
+  policy: { replacement: "a measure I can't confirm" },
   executeTool: async (call) => {
     const record = await findRecord(String(call.arguments.name)); // your data
     if (!record) return { payload: { reason: 'Not found.' } };
-    return { payload: record, authorizedFigures: record.figures, snapshot: { value: { name: record.name }, key: record.name } };
+    return {
+      payload: record,
+      facts: record.measures.map(({ label, value, unit }) => ({ key: record.name, subject: record.name, label, value, unit })),
+    };
   },
 };
 ```
 
-The rule that makes it grounded: a figure reaches the user only if a tool returned it, through `authorizedFigures`. Anything else is replaced, while streaming, with the pack's `replacement`.
+The rule that makes it grounded: a figure reaches the user only if a fact supports its value, unit, period and subject.
 
 ## 3. Serve a turn
 
 ```ts
-import { InMemoryChatStore, runTurn } from '@haeckmec/grounded-chat';
+import { InMemoryChatStore, InMemoryFactStore, runGroundedTurn } from '@haeckmec/grounded-chat';
 import { DummyLlmAdapter } from '@haeckmec/grounded-chat/adapters/dummy';
+import { chatEventStream } from '@haeckmec/grounded-chat/http';
 
-const store = new InMemoryChatStore(); // implement ChatStore on your own storage for production
-const llm = new DummyLlmAdapter((messages) => ({ reply: 'Which record?' })); // your scripted model for tests
+const store = new InMemoryChatStore(); // implement ChatStore and FactStore on your own storage for production
+const facts = new InMemoryFactStore();
+const llm = new DummyLlmAdapter(() => ({ reply: 'Which record?' })); // your scripted model for tests
 
 export async function POST(request: Request) {
   const { sessionId: given, message } = await request.json();
   const sessionId = given ?? (await store.createSession(request.headers.get('origin'))).id;
-  const stream = new ReadableStream({
-    async start(controller) {
-      const send = (event: string, data: unknown) => controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-      try {
-        const result = await runTurn({ llm, store, pack, sessionId, userMessage: message, onDelta: (text) => send('delta', { text }) });
-        send('done', { sessionId, reply: result.reply });
-      } catch (error) {
-        send('error', { status: (error as { status?: number }).status ?? 500 });
-      } finally {
-        controller.close();
-      }
-    },
+  return chatEventStream(async ({ segment, signal }) => {
+    const turn = await runGroundedTurn({ llm, store, facts, pack, sessionId, userMessage: message, onSegment: segment, signal });
+    return { sessionId, reply: turn.reply, figures: turn.receipt?.figures };
   });
-  return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
 }
 ```
 
@@ -79,6 +73,7 @@ Or build your own UI on `useGroundedChat()`.
 ## Going live
 
 - `new GeminiLlmAdapter({ apiKey: process.env.GEMINI_API_KEY! })` from `/adapters/gemini`. The key comes from env, never config.
-- Run the LLM contract on any adapter you write: `llmPortContractCases(...)`. Run the store contract on your store: `chatStoreContractCases()`.
-- Grade replies: a `JudgeSpec` with `defaultVerdicts(scope)` plus your own, `runJudge`, and `/eval`'s `gradeEvalSet` and `agreement` on a labelled set.
+- Run the LLM contract on any adapter you write: `llmPortContractCases(...)`. Run the store contracts on your stores: `chatStoreContractCases()` and `factStoreContractCases()`.
+- Run `runHostileSuite` from `/eval` on a few of your real facts in your own tests.
+- Grade replies: see [evals.md](evals.md).
 - Admin: mount `/admin` handlers behind your own login (`authorize`), and the `/admin-react` panels in your admin.

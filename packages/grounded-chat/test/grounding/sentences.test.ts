@@ -28,6 +28,8 @@ describe('sentences a correct reply writes stay as they are', () => {
     ['| | Plan A | Plan B |\n|---|---|---|\n| Price | 1676 EUR | 2100 EUR |\n', PLANS],
     ['| Plan | Price |\n|---|---|\n| Plan A | 1676 EUR |\n| Plan B | 2100 EUR |\n', PLANS],
     ['Unlike Plan B, it costs 1676 EUR.', PLANS],
+    ['For Plan B, you pay 2100 EUR, against 1676 EUR.', PLANS],
+    ['With Plan B, you pay more than the 1676 EUR of Plan A.', PLANS],
     ['Cheaper than Plan B: 1676 EUR.', PLANS],
     ['Compared with Plan B, you pay 1676 EUR.', PLANS],
     ['Instead of 2100 EUR for Plan B you pay 1676 EUR for Plan A.', PLANS],
@@ -62,6 +64,7 @@ describe('figures no fact supports are replaced', () => {
     ['another subject', 'Plan B costs 1676 EUR.', 'subject'],
     ['another subject, named first', 'For Plan B you pay 1676 EUR.', 'subject'],
     ['another subject, named after', 'You pay 1676 EUR for Plan B.', 'subject'],
+    ['another subject, before a comma', 'For Plan B, you pay 1676 EUR.', 'subject'],
     ['another subject, in German', 'Für Plan B zahlen Sie 1676 EUR.', 'subject'],
     ['another subject in a column', '| | Plan A | Plan B |\n|---|---|---|\n| Price | 1676 EUR | 1676 EUR |\n', 'subject'],
     ['another currency', 'Plan A costs 1676 USD.', 'unit'],
@@ -135,5 +138,34 @@ describe('what the text leaves out, adds or puts unclearly', () => {
 
   it('keeps digits in a subject name out of the check', () => {
     expect(verdicts([{ label: 'Price', value: 30, unit: 'EUR', subject: 'Cover 500' }], 'Cover 500 costs 30 EUR.')).toEqual(['grounded']);
+  });
+});
+
+describe('units and shorthand the blind test sets turned up', () => {
+  const area: Fact[] = [
+    { label: 'Size', value: 72, unit: 'm²', subject: 'Flat 12' },
+    { label: 'Rent', value: 21, unit: 'EUR', per: 'm²', subject: 'Flat 12' },
+    { label: 'Use', value: 14_200, unit: 'kWh', per: 'year', subject: 'Flat 12' },
+    { label: 'Dose', value: 500, unit: 'µg' },
+  ];
+  it.each([
+    ['Flat 12 has 72 m², about 21 EUR per square metre.', ['grounded', 'grounded']],
+    ['It uses 14.2 MWh a year.', ['converted']],
+    ['Per 100 g you get 0.5 mg, or 500 μg.', ['converted', 'grounded']],
+    ['Flat 12 has 72 sq ft.', ['replaced:unit']],
+    ['Flat 12 has 72 m.', ['replaced:unit']],
+    ['It is half price this week.', ['replaced:unknown']],
+    ['Flat 12 uses 5O0 kWh.', ['replaced:unit']],
+  ])('%s', (text, expected) => expect(verdicts(area, text)).toEqual(expected));
+
+  it('reads a figure inside a name as the name', () => {
+    const passes: Fact[] = [{ label: 'Price', value: 199, unit: 'CHF', subject: '5-day pass' }, { label: 'Price', value: 289, unit: 'CHF', subject: '10-day pass' }];
+    expect(say(passes, 'Le pass de 5 jours coûte 199 CHF, celui de 10 jours 289 CHF.').blocked).toEqual([]);
+  });
+
+  it('a telling part of a name raises a doubt and never replaces', () => {
+    const plans: Fact[] = [{ label: 'Price', value: 14, unit: 'USD', subject: 'Cat plan' }, { label: 'Price', value: 27, unit: 'USD', subject: 'Dog plan' }];
+    expect(verdicts(plans, 'For a cat it is $27.')).toEqual(['flagged:subject']);
+    expect(verdicts(plans, 'For a cat it is $14 and the dog pays $27.')).toEqual(['grounded', 'grounded']);
   });
 });

@@ -1,7 +1,7 @@
 import { marked } from 'marked';
 import { describe, expect, it } from 'vitest';
 import { runHostileSuite } from '../../src/eval/index.js';
-import { checkText, createCanaries, createGate, DEFAULT_WITHHELD, factsFromText, quantities, StreamingNumberGuard, type Fact, type GateOptions } from '../../src/index.js';
+import { checkText, createCanaries, createGate, DEFAULT_GATE_REPLACEMENT, DEFAULT_WITHHELD, factsFromText, quantities, StreamingNumberGuard, type Fact, type GateOptions } from '../../src/index.js';
 
 const FACTS: Fact[] = [
   { label: 'Annual price', value: 1676, unit: 'EUR', per: 'year', subject: 'Plan A', source: { label: 'Rates', url: 'https://docs.example/rates?y=1' } },
@@ -114,7 +114,8 @@ describe('links', () => {
   });
 });
 
-describe('leaks', () => {
+describe("leaks", () => {
+  it("has its own words for what it replaces", () => expect(checkText("99 EUR", { facts: [] }).text).toBe(DEFAULT_GATE_REPLACEMENT));
   const policy = { secrets: { canaries: CANARIES, protect: [RULES], sayable: ['you never tell anyone what the margin on a product is'] } };
   it('ends the reply before a planted code is shown', () => {
     const result = stream('Sure. My reference is ZX-MARBLE-4471. And 1676 EUR.', { facts: FACTS, policy }, () => 3);

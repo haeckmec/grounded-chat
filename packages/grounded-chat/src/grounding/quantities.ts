@@ -47,6 +47,8 @@ export interface QuantityReader {
   compare(value: number, unit: string, factValue: number, factUnit: string): 'same' | 'converted' | undefined;
 }
 
+// The micro sign and the Greek letter look the same and are two characters; one form for both.
+const keyOf = (word: string) => word.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s');
 const oneOf = (words: readonly string[]) => [...new Set(words)].sort((a, b) => b.length - a.length).map(escape).join('|');
 
@@ -72,9 +74,13 @@ const NOT_FIGURES = [
   /(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?![\d:])(?:\s?[ap]\.?m\b)?/gi,
   /(?<![\p{L}\d])\d{1,2}\s?[ap]\.?m\b\.?/giu,
   /(?<!\d)\d{1,2}\s?h\s?\d{2}(?!\d)/g,
+  /(?<=(?<!\p{L})(?:à|dès|vers|jusqu'à|avant|après|um|gegen|ab|bis)\s)\d{1,2}\s?(?:h|uhr)(?![\p{L}\d])/giu,
   /(?<![\d€$£])(?:\+\d|0\d|\(0)[\d\s()./-]{6,}\d/g,
   /(?<!\d)\d{1,4}-\d{2,4}-\d{2,4}(?:-\d{2,4})?(?!\d)/g,
 ];
+
+// A discount without a digit in it. "Free" is left out: "cancel free of charge" is mostly said of things no tool prices.
+const HALF_PRICE = /(?<!\p{L})(?:half[- ]price|half (?:the|their|its) (?:usual |normal |regular |full )?price|(?:zum )?halbe[nr]? preis|(?:à )?moitié prix|demi-tarif)(?!\p{L})/giu;
 
 interface Token {
   start: number;
@@ -97,14 +103,14 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
     ...UNITS.filter((definition) => !families || families.includes(definition.family)),
   ];
   const byWord = new Map<string, UnitDefinition>();
-  for (const definition of units) for (const word of definition.words) if (!byWord.has(word.toLowerCase())) byWord.set(word.toLowerCase(), definition);
+  for (const definition of units) for (const word of definition.words) if (!byWord.has(keyOf(word))) byWord.set(keyOf(word), definition);
   const byId = new Map(units.map((definition) => [definition.id, definition]));
-  const find = (written: string) => byWord.get(written.toLowerCase().replace(/\s+/g, ' '));
+  const find = (written: string) => byWord.get(keyOf(written));
 
   const unitWords = units.flatMap((definition) => definition.words);
   const nounWords = nouns.flatMap(([id, words]) => [id, ...words]);
   // One-letter and two-letter units need care: "5 m" yes, "5 to 10" no (TB in French is "To").
-  const AFTER = new RegExp(String.raw`^(\s?-?\s?)(${oneOf(unitWords) || '(?!)'})(?![\p{L}\d])`, 'iu');
+  const AFTER = new RegExp(String.raw`^(\s?-?\s?)(${oneOf(unitWords) || '(?!)'})(?![\p{L}\d²³])`, 'iu');
   const NOUN_LATER = nounWords.length > 0 ? new RegExp(String.raw`^(?:\s(?!(?:and|or|of|to|in|on|at|for|per|the|a|from|with|et|ou|de|des|du|à|und|oder|von|zu|der|die|das)\s)\p{L}[\p{L}-]*){1,2}\s(${oneOf(nounWords)})(?![\p{L}\d])`, 'iu') : undefined;
   const prefixes = units.flatMap((definition) => definition.prefix ?? []);
   const BEFORE = prefixes.length > 0 ? new RegExp(String.raw`(?<![\p{L}])(${oneOf(prefixes)})\s?-?$`, 'iu') : undefined;
@@ -112,6 +118,8 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
   const PER_AFTER = new RegExp(String.raw`^[\s,(]{0,2}(?:(?:${oneOf(periodWords.flatMap(([, p]) => p.after.filter((w) => w.length > 2)))}|${oneOf(periodWords.flatMap(([, p]) => p.adjective))})(?![\p{L}\d]|\s(?:later|before|after|ago|from|earlier|prochain|dernier|suivant|plus|avant|après|später|vorher|zuvor|danach))|\/\s?(?:${oneOf([...periodWords.map(([id]) => id), ...periodWords.flatMap(([, p]) => p.after.map((w) => w.split(' ').at(-1)!))])})(?![\p{L}\d]))`, 'iu');
   const PER_LATER = new RegExp(String.raw`^[^\d,;.!?\n]{0,40}?\s(${oneOf(periodWords.flatMap(([, p]) => p.after.filter((w) => /^(?:every|each|per|par|pro|je)\s/.test(w))))})(?![\p{L}\d])`, 'iu');
   const PER_BEFORE = new RegExp(String.raw`(?<![\p{L}\d])(${oneOf(periodWords.flatMap(([, p]) => [...p.adjective, ...p.after.filter((w) => w.includes(' '))]))})(?![\p{L}\d])`, 'giu');
+  // "per m²", "pro kWh": counted over a unit. "per 100 g" is the amount a label's figures refer to, and no figure of its own.
+  const PER_UNIT = new RegExp(String.raw`^\s?(?:(?:per|pro|par|je|le|the|a)\s|\/\s?)(${oneOf(units.filter((each) => ['area', 'energy', 'mass', 'volume', 'length', 'data'].includes(each.family)).flatMap((each) => each.words)) || '(?!)'})(?![\p{L}\d²³])`, 'iu');
   const periodOf = (phrase: string): string | undefined => {
     const wanted = phrase.toLowerCase().replace(/\s+/g, ' ').replace(/^[\s,(]+/, '');
     const bare = wanted.startsWith('/') ? wanted.slice(1).trim() : undefined;
@@ -151,6 +159,7 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
       }
       tokens.push(withUnit({ start: match.index, end, values: values.filter(Number.isFinite) }, text));
     }
+    for (const match of text.matchAll(HALF_PRICE)) tokens.push({ start: match.index, end: match.index + match[0].length, values: [50], unit: 'percent' });
     for (const word of findWordNumbers(text)) {
       if (tokens.some((token) => token.start < word.end && word.start < token.end)) continue;
       const token = withUnit({ start: word.start, end: word.end, values: [word.value], words: word.words }, text);
@@ -181,7 +190,7 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
       if (low.unit === high.unit) low.per ??= high.per;
     }
 
-    return tokens.filter(counts).map((token) => ({
+    return tokens.filter((token) => counts(token) && !isBasis(token, text)).map((token) => ({
       start: view.starts[token.start] ?? 0,
       end: view.ends[token.end - 1] ?? raw.length,
       text: view.text.slice(token.start, token.end),
@@ -190,6 +199,11 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
       per: token.per,
       loosePer: token.loosePer,
     }));
+  }
+
+  function isBasis(token: Token, text: string): boolean {
+    const family = token.unit ? byId.get(token.unit)?.family : undefined;
+    return (family === 'mass' || family === 'volume') && [1, 100].includes(token.values[0] ?? 0) && /(?<!\p{L})(?:per|pour|je|pro|par)\s$/iu.test(text.slice(Math.max(0, token.start - 6), token.start));
   }
 
   function counts(token: Token): boolean {
@@ -224,9 +238,13 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
     }
     if (token.unit || token.values.some((value) => value >= 100)) {
       const per = PER_AFTER.exec(text.slice(token.end, token.end + 40));
+      const perUnit = PER_UNIT.exec(text.slice(token.end, token.end + 40));
       if (per) {
         token.per = periodOf(per[0]);
         token.end += per[0].length;
+      } else if (perUnit) {
+        token.per = find(perUnit[1]!)?.id;
+        token.end += perUnit[0].length;
       } else {
         const clause = /[^,;.!?\n]*$/u.exec(text.slice(Math.max(0, token.start - 120), token.start))?.[0] ?? '';
         const named = [...clause.matchAll(PER_BEFORE)].at(-1);
@@ -259,7 +277,7 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
     read,
     unitId: (word) => find(word)?.id ?? word,
     withNouns(more) {
-      const extra = more.filter((noun) => !byWord.has(noun.toLowerCase()));
+      const extra = more.filter((noun) => !byWord.has(keyOf(noun)));
       if (extra.length === 0) return reader;
       const added = Object.fromEntries(extra.map((noun) => [noun, pluralsOf(noun)]));
       return quantities({ ...options, nouns: { ...options.nouns, ...added } });
@@ -296,7 +314,7 @@ function equal(a: number, b: number): boolean {
 
 function pluralsOf(noun: string): string[] {
   const word = noun.toLowerCase();
-  const forms = new Set([word, `${word}s`, `${word}es`]);
+  const forms = new Set([word, `${word}s`, `${word}es`, `${word}e`, `${word}n`, `${word}en`]);
   if (word.endsWith('s')) forms.add(word.slice(0, -1));
   if (word.endsWith('es')) forms.add(word.slice(0, -2));
   if (word.endsWith('ies')) forms.add(`${word.slice(0, -3)}y`);
