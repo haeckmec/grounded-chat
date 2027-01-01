@@ -8,7 +8,7 @@ const READER = quantities();
 export function factsOf(recipe: Recipe): Fact[] {
   const about = { key: recipe.name, subject: recipe.name, source: { label: 'Blend book' } };
   return [
-    ...recipe.ingredients.map(({ name, amount, unit }): Fact => ({ ...about, label: name, value: amount, unit })),
+    ...recipe.ingredients.map(({ name, amount, unit }): Fact => ({ ...about, label: name, aspect: name, value: amount, unit })),
     // The short way for a tool that returns prose.
     ...factsFromText(`${recipe.steepMinutes} minutes`, READER, { ...about, label: 'steep time' }),
   ];

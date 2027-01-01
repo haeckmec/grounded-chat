@@ -8,7 +8,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "conversation": "tsx scripts/conversation.ts",
-    "wrong-blend": "tsx scripts/wrong-blend.ts"
+    "wrong-blend": "tsx scripts/wrong-blend.ts",
+    "changed-recipe": "tsx scripts/changed-recipe.ts"
   },
   "dependencies": {
     "@haeckmec/grounded-chat": "*",

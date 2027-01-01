@@ -34,6 +34,8 @@ export interface Subjects {
 
 // A word that sets the named thing against the figure's own: "unlike Plan A, it costs ...".
 const CONTRAST = /(?<![\p{L}])(?:unlike|than|against|gegen|contre|versus|vs|compared|comparison|instead|rather|not|isn't|doesn't|never|except|excluding|without|contrary|whereas|while|upgrade|upgrading|everything in|cheaper|dearer|pricier|replaces?|replacing|contrairement|plutôt|sans|pas|comparé|comparée|comparaison|tandis|anders|statt|anstelle|nicht|kein|keine|ohne|gegenüber|verglichen|vergleich|gegensatz|während|günstiger|teurer|als)(?![\p{L}])/iu;
+/** Whether a text sets one thing against another, so that a name in it may not be what a figure belongs to. */
+export const contrasts = (text: string): boolean => CONTRAST.test(text);
 const CLAUSE_END = /[;—–()\n]|,(?!\d)|[.!?](?=\s)|\s(?:but|whereas|while|mais|tandis que|aber|während)\s/giu;
 const BOUND_TO = /^\s*(?:each\s|a\s(?:month|year|day)\s)?(?:for|on|with|of|in|pour|avec|de|für|bei|mit)\s(?:the\s|an?\s|une?\s|le\s|la\s|l'|d[eia][nsemr]\s|die\s|ein\p{L}{0,2}\s)?$/iu;
 
@@ -43,6 +45,8 @@ const LISTED = /^\s?(?:,|(?:,\s)?(?:and|or|und|oder|et|ou|&))\s(?:the\s|le\s|la\
 
 const TOPIC = /^[^\p{L}\d]*(?:(?:and|but|et|mais|und|aber)\s)?(?:for|with|on|pour|avec|sur|für|mit|bei)\s(?:the\s|le\s|la\s|l'|d[eia][nsemr]\s|die\s)?$/iu;
 
+// Japanese sets its particles right against a name: "Plan Aは1676".
+const INSIDE = String.raw`(?!\p{Script=Hiragana})[\p{L}\d]`;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]+');
 
 /** Reads subjects from the facts' names and aliases, longest name first. */
@@ -65,7 +69,7 @@ export function createSubjects(facts: readonly Fact[], otherNames: readonly stri
   for (const name of ambiguous) ids.delete(name);
   for (const name of otherNames) if (!ids.has(shown(name))) ids.set(shown(name), name);
   const names = [...ids.keys()].sort((a, b) => b.length - a.length);
-  const pattern = names.length > 0 ? new RegExp(String.raw`(?<![\p{L}\d])(?:${names.map(escape).join('|')})(?![\p{L}\d])`, 'giu') : undefined;
+  const pattern = names.length > 0 ? new RegExp(String.raw`(?<!${INSIDE})(?:${names.map(escape).join('|')})(?!${INSIDE})`, 'giu') : undefined;
   // "Pro" is a plan and "pro Monat" is not: a name of one word written with a capital is only that word with a capital.
   const capital = new Set([...ofFacts, ...otherNames, ...facts.flatMap((fact) => fact.aliases ?? [])].filter((name) => /^\p{Lu}[^\s-]*$/u.test(name)).map(shown));
   const parts = tellingWords(ids);

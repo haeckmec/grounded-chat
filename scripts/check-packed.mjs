@@ -35,4 +35,5 @@ run('npx', ['tsc', '--noEmit'], app);
 run('npx', ['vitest', 'run'], app);
 run('npx', ['tsx', 'scripts/conversation.ts'], app);
 run('npx', ['tsx', 'scripts/wrong-blend.ts'], app);
+run('npx', ['tsx', 'scripts/changed-recipe.ts'], app);
 process.stdout.write(`\nThe example ran on ${tarball} from ${work}.\n`);

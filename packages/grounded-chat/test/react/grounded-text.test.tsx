@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chatEventStream } from '../../src/http/index.js';
-import { checkText, InMemoryChatStore, InMemoryFactStore, LlmProviderError, receiptFigure, runGroundedTurn, type Fact } from '../../src/index.js';
+import { calculate, checkText, InMemoryChatStore, InMemoryFactStore, LlmProviderError, quantities, receiptFigure, runGroundedTurn, type Fact } from '../../src/index.js';
 import { ChatWidget, DEFAULT_GROUNDED_TEXT_STRINGS, FRENCH_GROUNDED_TEXT_STRINGS, GroundedText } from '../../src/react/index.js';
 import { createDummy } from '../turn/scripted.js';
 
@@ -47,6 +47,29 @@ describe('GroundedText', () => {
   });
 });
 
+describe('a calculated or corrected reply', () => {
+  const [a, b] = FACTS as [Fact, Fact];
+  const gap = (calculate({ op: 'difference', figures: [{ value: 1676 }, { value: 2100 }] }, { facts: [a, b], reader: quantities(), userMessages: [] }) as { fact: Fact }).fact;
+  const { text, figures } = checkText('Plan A is 424 EUR cheaper than Plan B.', { facts: [a, b, gap] });
+
+  it('opens up the sum behind a figure, and says it was rechecked', () => {
+    render(<GroundedText text={text} figures={figures.map(receiptFigure)} corrected />);
+    expect(screen.getByText(/Rechecked before you saw it/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '1 figure checked' }));
+    expect(screen.getByRole('listitem').textContent).toBe('Calculated from the source · 424 EUR2,100 − 1,676 = 424Plan B, Annual price: 2,100 EUR per yearPlan A, Annual price: 1,676 EUR per yearThe sentence leaves out the period.');
+  });
+
+  it('speaks French, and falls back to English for strings written before these existed', () => {
+    const figure = receiptFigure(figures[0]!);
+    expect(FRENCH_GROUNDED_TEXT_STRINGS.calculation!(figure).replace(/\s/gu, ' ')).toBe('2 100 − 1 676 = 424');
+    const verdict = { ...DEFAULT_GROUNDED_TEXT_STRINGS.verdict, calculated: undefined };
+    const old = { ...DEFAULT_GROUNDED_TEXT_STRINGS, corrected: undefined, calculation: undefined };
+    const { container } = render(<GroundedText text={text} figures={[figure]} corrected strings={{ ...old, verdict }} />);
+    expect(container.textContent).toContain('Calculated from the source');
+    expect(container.textContent).not.toContain('undefined');
+  });
+});
+
 describe('from model to screen', () => {
   const start = (text: string) => {
     const store = new InMemoryChatStore();
@@ -65,6 +88,44 @@ describe('from model to screen', () => {
     fireEvent.submit(screen.getByPlaceholderText('Type a message…').closest('form')!);
     await waitFor(() => expect(screen.getByRole('button', { name: '2 figures checked, 1 replaced' })).toBeTruthy());
     expect(screen.getByRole('log').textContent).not.toContain('Plan B costs 1676');
+  });
+});
+
+describe('a reply that is corrected', () => {
+  it('never shows the wrong figure and ends with the line that it was rechecked', async () => {
+    const store = new InMemoryChatStore();
+    const { id } = await store.createSession(null);
+    const seen: string[] = [];
+    const fetch = (async () =>
+      chatEventStream(async ({ segment, status, signal }) => {
+        const llm = createDummy([{ text: 'Plan B costs 1676 EUR.' }, { text: 'Plan B costs 2100 EUR.' }]);
+        const pack = { tools: [], systemPrompt: () => '', facts: FACTS, correct: true, executeTool: async () => ({ payload: null }) };
+        const turn = await runGroundedTurn({ llm, store, facts: new InMemoryFactStore(), pack, sessionId: id, userMessage: 'hi', signal, onSegment: (piece) => (seen.push(piece.text), segment(piece)), onStatus: (now) => (seen.push(now), status(now)) });
+        return { sessionId: id, reply: turn.reply, figures: turn.receipt?.figures, corrected: turn.receipt?.corrected };
+      })) as unknown as typeof globalThis.fetch;
+    render(<ChatWidget languages={['en']} fetch={fetch} />);
+    fireEvent.change(screen.getByPlaceholderText('Type a message…'), { target: { value: 'hello' } });
+    fireEvent.submit(screen.getByPlaceholderText('Type a message…').closest('form')!);
+    await waitFor(() => expect(screen.getByText(/Rechecked before you saw it/)).toBeTruthy());
+    expect(seen).toEqual(['correcting', 'answering', 'Plan B costs 2100 EUR.']);
+  });
+
+  it('says what the wait is for, outside the log, once it is long enough to notice', async () => {
+    let finish = () => {};
+    const fetch = (async () =>
+      chatEventStream(async ({ status }) => {
+        status('correcting');
+        await new Promise<void>((resolve) => (finish = resolve));
+        return { sessionId: 's', reply: 'Done.' };
+      })) as unknown as typeof globalThis.fetch;
+    render(<ChatWidget languages={['en']} fetch={fetch} />);
+    fireEvent.change(screen.getByPlaceholderText('Type a message…'), { target: { value: 'hello' } });
+    fireEvent.submit(screen.getByPlaceholderText('Type a message…').closest('form')!);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Checking a figure…'));
+    expect(screen.getByRole('log').contains(screen.getByRole('status'))).toBe(false);
+    finish();
+    await waitFor(() => expect(screen.getByText('Done.')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('Checking a figure…')).toBeNull());
   });
 });
 

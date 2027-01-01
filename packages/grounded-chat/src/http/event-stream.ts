@@ -6,6 +6,8 @@ import { LlmProviderError } from '../llm/port.js';
 export interface ChatEventSink {
   /** Sends a checked piece with its figures; pass it as `onSegment`. */
   segment(segment: GateSegment): void;
+  /** Tells the reader what the wait is for; pass it as `onStatus`. */
+  status(status: 'correcting' | 'answering'): void;
   /** Sends any other event, such as a card the chat renders itself. */
   event(name: string, data: unknown): void;
   /** Aborted when the reader leaves; pass it on as the turn's `signal`. */
@@ -36,6 +38,7 @@ export function chatEventStream(run: (sink: ChatEventSink) => Promise<Record<str
         const done = await run({
           signal: leave.signal,
           event,
+          status: (status) => event('status', { status }),
           segment: ({ text, figures }) => event('delta', { text, ...(figures.length > 0 ? { figures: figures.map(receiptFigure) } : {}) }),
         });
         event('done', done);

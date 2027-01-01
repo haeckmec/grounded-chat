@@ -10,6 +10,8 @@ export interface WidgetStrings {
   starterReplies: string[];
   /** Shown while waiting for the first text of a reply. */
   typing: string;
+  /** Shown when a reply takes longer because a figure is being looked at again. English when absent. */
+  correcting?: string | undefined;
   errorMessage: string;
   rateLimitMessage: string;
 }
@@ -24,6 +26,7 @@ export const DEFAULT_WIDGET_STRINGS: WidgetStrings = {
   starterLabel: 'Try asking:',
   starterReplies: [],
   typing: '…',
+  correcting: 'Checking a figure…',
   errorMessage: 'Something went wrong — please try again.',
   rateLimitMessage: 'This assistant is receiving a lot of requests right now — please wait a moment and try again.',
 };
@@ -38,6 +41,7 @@ export const FRENCH_WIDGET_STRINGS: WidgetStrings = {
   starterLabel: 'Essayez de demander :',
   starterReplies: [],
   typing: '…',
+  correcting: "Vérification d'un chiffre…",
   errorMessage: 'Une erreur est survenue — veuillez réessayer.',
   rateLimitMessage: 'Cet assistant reçoit beaucoup de demandes en ce moment — merci de patienter un instant avant de réessayer.',
 };

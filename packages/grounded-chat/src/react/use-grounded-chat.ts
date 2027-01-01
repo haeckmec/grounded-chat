@@ -10,6 +10,8 @@ export interface TextMessageView {
   content: string;
   /** What the figures in `content` rest on, when the endpoint runs grounded turns. */
   figures?: readonly ReceiptFigure[] | undefined;
+  /** True when a wrong figure was written again before this was shown. */
+  corrected?: boolean | undefined;
   streamId?: number | undefined;
 }
 
@@ -30,6 +32,8 @@ export interface ChatDoneEvent {
   reply: string;
   /** The figures of a grounded turn's receipt; offsets point into `reply`. */
   figures?: ReceiptFigure[] | undefined;
+  /** The receipt's `corrected`. */
+  corrected?: boolean | undefined;
   suggestedReplies?: QuickReply[] | undefined;
 }
 
@@ -68,6 +72,8 @@ export interface GroundedChat {
   loading: boolean;
   /** True once the current turn's first text has arrived. */
   streaming: boolean;
+  /** True while a reply waits for a wrong figure to be written again. */
+  correcting: boolean;
   error: string | undefined;
   sendMessage(text: string): Promise<void>;
   /** Starts over: aborts a turn in flight, forgets the session, and shows the given or initial messages. */
@@ -88,6 +94,7 @@ export function useGroundedChat(options: UseGroundedChatOptions): GroundedChat {
   const [suggestedReplies, setSuggestedReplies] = useState<QuickReply[] | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [streaming, setStreaming] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   // A reset bumps the generation and aborts the request in flight; a response for an older
   // generation is ignored, so it can neither append to nor re-attach the session of a conversation
@@ -108,6 +115,7 @@ export function useGroundedChat(options: UseGroundedChatOptions): GroundedChat {
     setError(undefined);
     setLoading(false);
     setStreaming(false);
+    setCorrecting(false);
   }, []);
 
   const seedIfEmpty = useCallback((next: ChatMessageView[]) => {
@@ -133,10 +141,10 @@ export function useGroundedChat(options: UseGroundedChatOptions): GroundedChat {
     let streamedFigures: readonly ReceiptFigure[] = [];
     // Every update rebuilds from `streamedText` rather than appending to state, so a state updater
     // that React runs twice still produces the same transcript.
-    const showText = (content: string, figures: readonly ReceiptFigure[]) =>
+    const showText = (content: string, figures: readonly ReceiptFigure[], corrected = false) =>
       setMessages((prev) => {
         const index = prev.findIndex((m) => m.type === 'text' && m.streamId === streamId);
-        const message: TextMessageView = { type: 'text', role: 'assistant', content, streamId, ...(figures.length > 0 ? { figures } : {}) };
+        const message: TextMessageView = { type: 'text', role: 'assistant', content, streamId, ...(figures.length > 0 ? { figures } : {}), ...(corrected ? { corrected } : {}) };
         if (index === -1) return [...prev, message];
         const next = [...prev];
         next[index] = message;
@@ -167,13 +175,16 @@ export function useGroundedChat(options: UseGroundedChatOptions): GroundedChat {
           streamedText += delta.text;
           if (delta.figures) streamedFigures = [...streamedFigures, ...delta.figures];
           setStreaming(true);
+          setCorrecting(false);
           showText(streamedText, streamedFigures);
         } else if (event === 'done') {
           const done = data as ChatDoneEvent;
           finished = true;
           setSessionId(done.sessionId);
-          showText(done.reply, done.figures ?? (done.reply === streamedText ? streamedFigures : []));
+          showText(done.reply, done.figures ?? (done.reply === streamedText ? streamedFigures : []), done.corrected);
           setSuggestedReplies(done.suggestedReplies);
+        } else if (event === 'status' && !current.customEvents?.status) {
+          setCorrecting((data as { status?: string } | null)?.status === 'correcting');
         } else if (event === 'error') {
           finished = true;
           dropTurn();
@@ -204,9 +215,10 @@ export function useGroundedChat(options: UseGroundedChatOptions): GroundedChat {
       if (generationRef.current === generation) {
         setLoading(false);
         setStreaming(false);
+        setCorrecting(false);
       }
     }
   };
 
-  return { messages, sessionId, suggestedReplies, loading, streaming, error, sendMessage, reset, seedIfEmpty };
+  return { messages, sessionId, suggestedReplies, loading, streaming, correcting, error, sendMessage, reset, seedIfEmpty };
 }
