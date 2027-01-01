@@ -12,7 +12,7 @@ The mistake it's built for is the right number in the wrong place:
 | **The model writes** | Plan A costs 1676 EUR a year. For Plan B you pay 1676 EUR. |
 | **The reader sees** | Plan A costs 1676 EUR a year. For Plan B you pay a figure I can't confirm. |
 
-A tool did return 1676, so a check on bare numbers passes it. Up to version 0.1.1, mine did too. Since 0.2, a grounded turn compares value, unit, period and subject.
+A tool did return 1676, so a check on bare numbers passes it. Up to version 0.1.1, mine did too. Since 0.2, a grounded turn compares value, unit, period and subject. Since 0.3, the model can also write the sentence again first, so the reader gets "For Plan B you pay 2100 EUR" and a note that it was rechecked.
 
 **The API is not stable until 1.0**, so please pin an exact version. The [changelog](packages/grounded-chat/CHANGELOG.md) lists what changed in each release and says when a change is breaking.
 
@@ -22,7 +22,10 @@ A tool did return 1676, so a check on bare numbers passes it. Up to version 0.1.
 
 - **Your tools return facts.** A fact is a value with its unit, its period, what it's about and where it comes from.
 - **The gate checks the reply.** It holds back one sentence at a time. A figure no fact supports is replaced, and one the sentence puts unclearly is shown and marked. The gate also removes links your facts don't carry and ends a reply that copies its instructions.
+- **A wrong figure gets one more try**, if the pack asks for it. The new version is checked before it's shown, and if it's no better, the figure is replaced.
+- **The SDK does the sums.** Asked how much cheaper Plan A is, the model names the 2 prices and the SDK works out 424 EUR. The reply can call it a difference, and can't call it a price.
 - **The receipt shows what each figure rests on.** The chat widget can display it, and you can sign it, so a customer's copy can be checked later.
+- **When a price changes**, `findAffected` lists the past answers it reaches, including the ones that were calculated from it.
 - **The judge grades the wording.** It marks unsupported claims, off-topic answers and leaked instructions, and you can add your own verdicts. A reply it couldn't grade doesn't count as a pass.
 
 The gate lives in [`gate.ts`](packages/grounded-chat/src/grounding/gate.ts), the loop in [`grounded-turn.ts`](packages/grounded-chat/src/turn/grounded-turn.ts). No model takes part in the check, so it costs nothing and gives the same answer every time.
@@ -36,12 +39,12 @@ On 120 sentences the gate had never seen, half of them wrong:
 | Wrong sentences the reader sees unmarked, of 60 | 38 | **2** |
 | True sentences that lose a figure, of 60 | 16 | **8** |
 
-Of the 58 wrong ones it caught, 0.2 replaced 44 and marked 14. The sentences are scripted, no live model wrote them. [How it was measured](docs/measurements.md) has all 3 sets, the misses and the spoiled sentences.
+Of the 58 wrong ones it caught, 0.2 replaced 44 and marked 14. The sentences are scripted, no live model wrote them. The sums and named figures of 0.3 were tested on a set of their own: 51 of 55 wrong sentences replaced or marked, 4 of 55 true ones spoiled. [How it was measured](docs/measurements.md) has all 3 sets, the misses and the spoiled sentences.
 
 ### What it misses
 
 - **Claims without a figure**, such as "the cheapest on the market". That's the judge's job.
-- **Two figures of the same thing swapped**, such as the coffee dose and the yield of one recipe.
+- **Two figures of the same thing swapped**, such as the coffee dose and the yield of one recipe, unless the facts name them (`aspect`).
 - **Small counts** under 100 when the facts don't name what is counted.
 
 [The architecture page](docs/architecture.md#what-it-does-not-catch) has the full list.
@@ -58,7 +61,7 @@ npx turbo run build --filter=@haeckmec/grounded-chat
 npm run conversation -w grounded-kb-example
 ```
 
-This prints the whole conversation, including the 2 turns pictured above, and exits with an error if a reply doesn't match. To see the wrong-place mistake pass the old check and fail the new one, run `npm run wrong-blend -w grounded-kb-example`.
+This prints the whole conversation, including the 2 turns pictured above, and exits with an error if a reply doesn't match. To see the wrong-place mistake pass the old check and fail the new one, run `npm run wrong-blend -w grounded-kb-example`. For a wrong measure that is corrected, a calculated difference, and the old answers a changed recipe reaches, run `npm run changed-recipe -w grounded-kb-example`.
 
 ## Install
 
@@ -123,7 +126,7 @@ Each path below follows the package name, as in `@haeckmec/grounded-chat/react`.
 
 | Import | What it holds |
 |---|---|
-| `@haeckmec/grounded-chat` | `runGroundedTurn` and `GroundedPack`, `createGate`, `checkText`, receipts, `FactStore`; `runTurn`, `TurnPack` and the figure guard of 0.1; `ChatStore`, `IntakePlan`, the judge and `scoreReply`, canaries, `LlmPort` and its contract |
+| `@haeckmec/grounded-chat` | `runGroundedTurn` and `GroundedPack`, `createGate`, `checkText`, receipts, `calculate`, `findAffected`, `FactStore`; `runTurn`, `TurnPack` and the figure guard of 0.1; `ChatStore`, `IntakePlan`, the judge and `scoreReply`, canaries, `LlmPort` and its contract |
 | `/adapters/gemini` | `GeminiLlmAdapter` |
 | `/adapters/dummy` | `DummyLlmAdapter`, a scripted adapter a pack drives with its own script |
 | `/http` | `chatEventStream`, rate limit, origin check, client key, `guardPublicRequest`, message cap, token budget |
@@ -141,6 +144,7 @@ Each path below follows the package name, as in `@haeckmec/grounded-chat/react`.
 | [`docs/architecture.md`](docs/architecture.md) | What is promised, how failures are handled, what is not caught, related work |
 | [`docs/receipts.md`](docs/receipts.md) | Showing, signing and checking receipts |
 | [`docs/evals.md`](docs/evals.md) | The attack suite, the judge and how to check it |
+| [`docs/upgrade-0.3.md`](docs/upgrade-0.3.md) | Moving from 0.2, with an example of each new part |
 | [`docs/upgrade-0.2.md`](docs/upgrade-0.2.md) | Moving from 0.1 |
 | [`docs/api.md`](docs/api.md) | Every subpath and its exports |
 | [`docs/ui-css-variables.md`](docs/ui-css-variables.md) | Styling the widget and the admin panels |

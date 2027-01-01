@@ -14,7 +14,7 @@ const words = (list: string) => list.trim().split(/\s*\|\s*/u).map((word) => wor
 const ENDS = String.raw`(?![\p{L}\d])`;
 const STARTS = String.raw`(?<![\p{L}\d])`;
 
-const LOWER = words("cheaper|less expensive|less|lower|saved|in savings|günstiger|billiger|weniger|niedriger|gespart|moins chère?s?|moins élevée?s?|moins|de moins|d'économies?|安い|安く");
+const LOWER = words("cheaper|less expensive|less|lower|saved|in savings|günstiger|billiger|weniger|niedriger|gespart|moins chère?s?|moins élevée?s?|moins|de moins|d'économies?|安い|安く|節約|お得");
 const HIGHER = words('more expensive|more|dearer|pricier|higher|extra|teurer|höher|mehr|plus chère?s?|plus élevée?s?|de plus|高い|高く');
 const EVEN = words("difference|apart|gap|unterschied|differenz|de différence|d'écart|の差");
 // "424 EUR cheaper", "424 EUR less"; not "424 EUR plus tax" or "424 EUR over the year".
@@ -37,9 +37,14 @@ const DIFFERENCE_BEFORE = new RegExp(String.raw`${DIFFERENCE}([^\d;.]{0,80})$`, 
 const SPENDS = new RegExp(String.raw`${STARTS}(?:cost\p{L}*|pay\p{L}*|that|both|kost\p{L}*|zahl\p{L}*|dass|beide|coût\p{L}*|pay\p{L}*|paie\p{L}*)${ENDS}`, 'iu');
 const SAYS_DIFFERENCE = new RegExp(DIFFERENCE, 'iu');
 const NOT = new RegExp(String.raw`${STARTS}(?:not|never|cannot|hardly|\p{L}+n't|nicht|kaum|kein\p{L}*|nie|pas|jamais)${ENDS}|ない|ません`, 'iu');
-const TOTAL = new RegExp(String.raw`${STARTS}(?:${words('totals?|totalling|totaling|altogether|together|in all|all in|combined|sum(?! insured)(?! assured)|overall|insgesamt|zusammen|gesamt\\p{L}*|summe|ensemble|en tout|somme|totale|au total')})${ENDS}|合計|全部で|合わせて`, 'iu');
+const TOTAL = new RegExp(String.raw`${STARTS}(?:${words('totals?|totalling|totaling|altogether|adds? up to|comes to a total|ergeben zusammen|together|in all|all in|combined|sum(?! insured)(?! assured)|overall|insgesamt|zusammen|gesamt\\p{L}*|summe|ensemble|en tout|somme|totale|au total')})${ENDS}|合計|全部で|合わせて`, 'iu');
 const EACH = new RegExp(String.raw`${STARTS}(?:${words('each|apiece|a head|per head|per person|per guest|a person|everyone|every one|chacune?|par personne|par tête|jeder?|jedes|pro kopf|pro person|je person')})${ENDS}|一人|1人|ずつ`, 'iu');
-const BOTH = new RegExp(String.raw`${STARTS}(?:both|either|beide|jeweils|je|(?:tous\s)?les\sdeux|or|oder|ou)${ENDS}`, 'iu');
+const BOTH = new RegExp(String.raw`${STARTS}(?:both|either|beide|jeweils|je|(?:tous\s)?les\sdeux)${ENDS}`, 'iu');
+const OR = new RegExp(String.raw`${STARTS}(?:or|oder|ou)${ENDS}`, 'iu');
+const LIMIT = /(?<!\p{L})(?:limited\sto|at\s(?:least|most)|up\sto|max\p{L}*|min\p{L}*|needs?|requires?|höchstens|bis\szu|ab|au\smoins|au\splus|jusqu'à)\s(?:of\s)?$/iu;
+const ONE_THING = new RegExp(String.raw`${STARTS}(?:it|er|sie|es|il|elle)\s(?:costs?|kostet|coûte)${ENDS}`, 'iu');
+// "One ticket costs", "ein einzelnes Ticket": the figure is called the price of one.
+const JUST_ONE = new RegExp(String.raw`${STARTS}(?:single|einzeln\p{L}*|one|un\sseul|une\sseule|(?:a|eine?|une?)\s(?:\p{L}+\s){0,3}?(?:ticket|person|seat|karte|billet|place|platz))${ENDS}`, 'iu');
 const PEOPLE = String.raw`(?:people|persons?|guests?|adults?|children|kids|of\s(?:you|us|them)|tickets?|seats?|personen|leute|gäste|erwachsene|kinder|plätze|karten|personnes|adultes|enfants|invités|billets|places|${words('friends|freunde|amis')})`;
 const COUNTED = new RegExp(String.raw`^\s(?:\p{L}+\s)?${PEOPLE}${ENDS}|^\s?[人名枚]`, 'iu');
 // "Each plan costs" shares nothing out between people.
@@ -47,7 +52,7 @@ const EACH_THING = new RegExp(String.raw`${STARTS}(?:each|jeder?|jedes|chaque)\s
 const IN_GROUP: Record<string, number> = { zweit: 2, dritt: 3, viert: 4, fünft: 5, sechst: 6, siebt: 7, acht: 8, neunt: 9, zehnt: 10 };
 const ARTICLE = String.raw`(?:the\s|la\s|le\s|der\s|dem\s|die\s|den\s)?`;
 const REFERENCE = new RegExp(String.raw`${STARTS}(?:${words("than|over|to|with|against|versus|vs\\.?|from|unlike|without|instead of|als|gegenüber|zu|mit|ohne|statt|anstelle von|von|que|à|au|qu'|de|contre|sans|par rapport à|au lieu de")})\s(?:for\s|with\s|für\s|bei\s|pour\s|avec\s)?${ARTICLE}[*_]{0,2}$`, 'iu');
-const REFERENCE_AFTER = /^[*_]{0,2}(?:より|に比べ|と比べ|と比較)/u;
+const REFERENCE_AFTER = /^[*_]{0,2}(?:より|から|に比べ|と比べ|と比較)/u;
 // "compared with B" points to the other one, "with B" to the one the sentence is about.
 const ABOUT = new RegExp(String.raw`(?<!(?:compared|comparison|vergleich|verglichen|comparée?|than|als|que)\s)${STARTS}(?:${words('with|for|on|to|mit|bei|für|zu|avec|pour|à')})\s${ARTICLE}[*_]{0,2}$`, 'iu');
 const measures = UNITS.filter((unit) => unit.family === 'time' || unit.family === 'money' || unit.family === 'percent').flatMap((unit) => unit.words);
@@ -81,6 +86,14 @@ function clauseAt(text: string, start: number, end: number): { from: number; to:
   return { from, to, text: text.slice(from, to) };
 }
 
+/** What follows once "60 ml more X" has named its X. */
+function afterAspect(text: string, derived: Derivation): string {
+  const names = [derived.from[0]?.aspect ?? []].flat().map((name) => name.toLowerCase()).filter(Boolean);
+  const lead = /^[\s*_]*(?:(?:of|de)\s|d')?/iu.exec(text)![0].length;
+  const name = names.find((candidate) => text.slice(lead).toLowerCase().startsWith(candidate));
+  return name === undefined ? text : text.slice(lead + name.length);
+}
+
 /** Reads whether the text says what a calculated figure is. */
 export function readRelation(text: string, start: number, end: number, mentions: readonly Mention[], derived: Derivation, subjects: Subjects, carried: string | undefined, recent: readonly string[]): RelationRead {
   const named = mentions.filter((mention) => !mention.weak);
@@ -107,7 +120,7 @@ export function readRelation(text: string, start: number, end: number, mentions:
     const own = `${/(?:.*\s(?:and|und|et)\s)?(.*)$/isu.exec(before)![1]} ${text.slice(end, to)}`;
     if (foreign || NOT.test(own)) return 'wrong';
     const behind = text.slice(end, to);
-    if (way && !DONE.test(beside ? behind.slice(beside[0].length) : behind)) return 'unclear';
+    if (way && !DONE.test(afterAspect(beside ? behind.slice(beside[0].length) : behind, derived))) return 'unclear';
     if (even) return near.length > 0 && names.length === 1 && operands.length === 2 ? 'unclear' : 'stated';
     if (operands.length !== 2) return 'unclear';
     const wanted = way === 'lower' ? operands[1]! : operands[0]!;
@@ -130,31 +143,46 @@ export function readRelation(text: string, start: number, end: number, mentions:
   if (derived.op === 'divide') return !each ? 'missing' : TOTAL.test(clause) || NOT.test(clause) ? 'wrong' : EACH_THING.test(clause) ? 'unclear' : 'stated';
   if (each || SAYS_DIFFERENCE.test(clause)) return 'wrong';
   if (derived.op === 'sum') {
-    // A total under a list: each part stood in a sentence of its own.
-    const parts = near.length > 0 ? names : recent;
-    if (parts.length > 0 && !operands.every((operand) => parts.includes(operand))) return 'wrong';
-    if (BOTH.test(before.replace(/.*(?:und|and|et)\s/iu, '')) && !/(?:together|zusammen|ensemble)/iu.test(clause)) return 'wrong';
-    if (NOT.test(clause)) return 'unclear';
-    if (TOTAL.test(clause) || TOTAL.test(text.slice(0, start))) return 'stated';
+    const total = TOTAL.test(clause) || TOTAL.test(text.slice(0, start));
+    const all = (parts: readonly string[]) => operands.every((operand) => parts.includes(operand));
+    if (near.length === 0) {
+      // A total under a list: each part stood in a sentence of its own, and nothing else did.
+      if (recent.length > 0 && !all(recent)) return 'wrong';
+      if (!total) return 'missing';
+      return recent.length > operands.length || NOT.test(clause) || (operands.length > 1 && ONE_THING.test(clause)) ? 'unclear' : 'stated';
+    }
+    if (!all(names)) return 'wrong';
+    if (!total && BOTH.test(clause)) return 'wrong';
     const list = inClause.filter((mention) => mention.end <= start);
-    const joined = operands.length > 1 && names.length === operands.length && list.length === operands.length && list.every((mention, index) => index === 0 || JOINED.test(text.slice(list[index - 1]!.end, mention.start)));
-    return joined ? 'stated' : 'missing';
+    const joined = list.every((mention, index) => index === 0 || JOINED.test(text.slice(list[index - 1]!.end, mention.start)));
+    if (OR.test(text.slice(near[0]!.start, near.at(-1)!.end))) return 'wrong';
+    // "Overall, A is the best and B costs 3776": the figure is the last one's, whatever stands before.
+    if (!joined) return total && TOTAL.test(text.slice(list.at(-1)!.end, to)) ? 'unclear' : 'wrong';
+    if (NOT.test(clause)) return 'unclear';
+    return total || (operands.length > 1 && list.length === operands.length) ? 'stated' : 'missing';
   }
-  return NOT.test(clause) ? 'unclear' : TOTAL.test(clause) || countStands(text, derived.count!, start, end) ? 'stated' : 'missing';
+  if (JUST_ONE.test(clause)) return 'wrong';
+  const counted = countStands(text, derived.count!, start, end);
+  if (counted === 'no') return TOTAL.test(clause) ? 'stated' : 'missing';
+  return counted === 'yes' && !NOT.test(clause) ? 'stated' : 'unclear';
 }
 
-/** Whether the text says for how many the figure is: "for 3", "3 people", "3 × 50", but no date, duration or "3-course". */
-function countStands(text: string, count: number, start: number, end: number): boolean {
+/** Whether the text says for how many the figure is: "for 3 people", "the three of you", "3 × 50". A count that is there for another reason ("limited to 3 people") is a `maybe`. */
+function countStands(text: string, count: number, start: number, end: number): 'yes' | 'maybe' | 'no' {
   const spans = [...text.matchAll(new RegExp(String.raw`(?<![\d.,])${count}(?![\d.,]\d|\d)`, 'gu'))].map((match) => ({ start: match.index, end: match.index + match[0].length }));
   for (const word of findWordNumbers(text)) if (word.value === count) spans.push(word);
-  const group = [...text.matchAll(/(?<!\p{L})zu\s(\p{L}+)/giu)].some((match) => IN_GROUP[match[1]!.toLowerCase()] === count);
-  return group || spans.some((span) => {
-    if (span.end > start && span.start < end) return false;
+  if ([...text.matchAll(/(?<!\p{L})zu\s(\p{L}+)/giu)].some((match) => IN_GROUP[match[1]!.toLowerCase()] === count)) return 'yes';
+  const read = spans.map((span): 'yes' | 'maybe' | 'no' => {
+    if (span.end > start && span.start < end) return 'no';
     const behind = text.slice(span.end);
-    if (MEASURE.test(behind) || /^-\p{L}/u.test(behind) || isDate(text, span.start, span.end)) return false;
-    if (/^\s?[×x]\s?\d/u.test(behind) || COUNTED.test(behind)) return true;
-    if (/^\s?[ap]\.?m(?!\p{L})/iu.test(behind)) return false;
     const lead = text.slice(0, span.start);
-    return /(?:(?<!\p{L})(?:you|us|euch|ihr|uns|sie|vous|nous|eux)\s|(?<!\p{L})(?:times|mal|fois)\s|[×x]\s?)$/iu.test(lead) || (/(?<!\p{L})(?:for|für|pour)\s(?:all\s|alle\s|the\s)?$/iu.test(lead) && /^(?:$|\s*[.,;:!?)|\n]|\s(?:is|it|that|would|you|costs?|comes|kostet|ist|sind|macht|das|zahl\p{L}*|c'est|cela|ça|vous)(?!\p{L}))/iu.test(behind));
+    if (MEASURE.test(behind) || /^-\p{L}|^\s?[ap]\.?m(?!\p{L})/iu.test(behind) || isDate(text, span.start, span.end)) return 'no';
+    if (/^\s?[×x]\s?\d/u.test(behind) || /(?:(?<!\p{L})(?:you|us|euch|ihr|uns|sie|vous|nous|eux|times|mal|fois)\s|[×x]\s?)$/iu.test(lead)) return 'yes';
+    const people = COUNTED.test(behind);
+    if (LIMIT.test(lead)) return people ? 'maybe' : 'no';
+    const meant = /(?:^|[\n.!?,:]\s*|(?<!\p{L})(?:for|with|all|für|mit|alle|pour|avec|tous)\s(?:all\s|alle\s|the\s|les\s|die\s)?)$/iu.test(lead);
+    if (people) return meant ? 'yes' : 'maybe';
+    return meant && /(?<!\p{L})(?:for|für|pour)\s\p{L}{0,4}\s?$/iu.test(lead) && /^(?:$|\s*[.,;:!?)|\n]|\s(?:is|it|that|would|you|costs?|comes|kostet|ist|sind|macht|das|zahl\p{L}*|c'est|cela|ça|vous)(?!\p{L}))/iu.test(behind) ? 'yes' : 'no';
   });
+  return read.includes('yes') ? 'yes' : read.includes('maybe') ? 'maybe' : 'no';
 }

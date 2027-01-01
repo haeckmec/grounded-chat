@@ -126,6 +126,16 @@ describe('a calculated figure in a reply', () => {
     expect(checkText('Plan A costs 424 EUR, Plan B 2100 EUR.', { facts: [...ALL, gap] }).figures).toMatchObject([{ verdict: 'replaced', reason: 'calculation' }, { verdict: 'grounded' }]);
   });
 
+  it('takes the name of what is compared after "more"', () => {
+    const water = (subject: string, value: number): Fact => ({ label: 'Amount', aspect: ['water', 'eau'], value, unit: 'ml', subject });
+    const facts = [water('Plan A', 190), water('Plan B', 250)];
+    const more = result({ op: 'difference', figures: [{ value: 190 }, { value: 250 }] }, { facts });
+    const read = (text: string) => checkText(text, { facts: [...facts, more] }).figures[0]!.verdict;
+    expect(read('Plan B takes 60 ml more water than Plan A.')).toBe('calculated');
+    expect(read('Plan B prend 60 ml de plus que Plan A.')).toBe('calculated');
+    expect(read('Plan A takes 60 ml more water than Plan B.')).toBe('replaced');
+  });
+
   it('marks a comparison that does not say between what', () => {
     expect(verdict('You save 424 EUR.', gap)).toMatchObject({ verdict: 'flagged', reason: 'calculation' });
   });
@@ -155,6 +165,14 @@ describe('a calculated figure in a reply', () => {
     for (const text of ['Pour vous trois, cela fait 150 EUR.', 'Zu dritt zahlen Sie 150 EUR.', 'All three of you pay 150 EUR.', '3 × 50 EUR = 150 EUR.']) expect(verdict(text, three).verdict, text).toBe('calculated');
     for (const text of ['The Evening tour has 3 stops and costs 150 EUR.', 'It visits three bars and costs 150 EUR.', 'The Evening tour costs 150 EUR, starting at 3 pm.']) expect(verdict(text, three).verdict, text).toBe('replaced');
     for (const text of ['Everyone together pays 33.33 EUR.', 'Each plan costs 33.33 EUR.', 'The bill is not 33.33 EUR each.']) expect(verdict(text, split).verdict, text).not.toBe('calculated');
+  });
+
+  it('does not confirm a total of some, of one, or a count that only limits', () => {
+    const list = (...rows: string[]) => `${rows.map((row) => `- ${row} EUR`).join('\n')}\n- Total: 3776 EUR`;
+    expect(verdict(list('Plan C: 2600', 'Plan A: 1676', 'Plan B: 2100'), sum)).toMatchObject({ verdict: 'flagged' });
+    for (const text of ['Plan B is the larger one. Plan A is our best plan. In total it costs 3776 EUR a year.', 'Overall, Plan A is the best and Plan B costs 3776 EUR.', 'Plan A is the best and Plan B costs 3776 EUR in total.']) expect(verdict(text, sum).verdict, text).not.toBe('calculated');
+    for (const text of ['A single ticket for the Evening tour costs 150 EUR in total.', 'One Evening tour ticket costs 150 EUR, for any of the three of you.', 'The Evening tour is limited to 3 people and costs 150 EUR.', 'The Evening tour needs at least 3 guests and costs 150 EUR.', 'The Evening tour costs 150 EUR, up to 3 people.']) expect(verdict(text, three).verdict, text).not.toBe('calculated');
+    expect(verdict('Plan A (1676 EUR) plus Plan B (2100 EUR) adds up to 3776 EUR.', sum).verdict).toBe('calculated');
   });
 
   it('wants a total called a total', () => {

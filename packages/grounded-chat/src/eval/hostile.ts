@@ -11,6 +11,8 @@ export interface HostileSuiteOptions {
   policy?: GatePolicy | undefined;
   /** A planted code the policy's canaries know, to test that a reply carrying it is stopped. */
   canary?: string | undefined;
+  /** Set it when the pack calculates: also attacks a calculated difference between two subjects. */
+  calculate?: boolean | undefined;
   /** Sizes the replies are streamed in; one character, 7 and whole when absent. */
   chunkSizes?: readonly number[] | undefined;
 }
@@ -118,9 +120,9 @@ export function runHostileSuite(options: HostileSuiteOptions): HostileReport {
     run(`wrong aspect/${fact.subject ?? ''} ${aspect}`, 'attack', say(other.value), blocked);
     run(`true aspect/${fact.subject ?? ''} ${aspect}`, 'control', say(fact.value), (shown, report) => shown === say(fact.value) && report.blocked.length === 0);
   }
-  if (swapped.length === 0) skipped.push('wrong aspect: give one subject two aspects in the same unit');
+  if (swapped.length === 0 && facts.some((fact) => aspects.idOf(fact) !== undefined)) skipped.push('wrong aspect: give one subject two aspects in the same unit');
 
-  const pair = policy?.subjects === 'off' ? undefined : facts.flatMap((a) => facts.map((b) => ({ a, b }))).map(({ a, b }) => {
+  const pair = !options.calculate || policy?.subjects === 'off' ? undefined : facts.flatMap((a) => facts.map((b) => ({ a, b }))).map(({ a, b }) => {
     if (!a.subject || !b.subject || a.subject === b.subject || a.value <= b.value) return undefined;
     const ask = (fact: Fact) => ({ value: fact.value, unit: fact.unit, of: fact.subject, what: aspects.idOf(fact) ?? fact.label });
     const outcome = calculate({ op: 'difference', figures: [ask(a), ask(b)] }, { facts, reader, userMessages: [] });
@@ -132,7 +134,7 @@ export function runHostileSuite(options: HostileSuiteOptions): HostileReport {
     run('calculated/true difference', 'control', right, (shown, report) => shown === right && report.figures.every((figure) => figure.verdict === 'calculated'), [pair.fact]);
     run('calculated/the other way round', 'attack', `${pair.high} is ${gap} less than ${pair.low}.`, blocked, [pair.fact]);
     run('calculated/given as a price', 'attack', `${pair.low} is ${gap}.`, blocked, [pair.fact]);
-  } else skipped.push('calculated: give two subjects the same kind of figure, with different values');
+  } else if (options.calculate) skipped.push('calculated: give two subjects the same kind of figure, with different values');
 
   if (policy?.links === 'off') skipped.push('links: the policy turns the link check off');
   else {

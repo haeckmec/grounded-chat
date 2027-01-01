@@ -29,12 +29,18 @@ const { reply, receipt, report } = await runGroundedTurn({ llm, store, facts, pa
 ```ts
 export const POST = async (request: Request) => {
   const { sessionId, message } = await request.json();
-  return chatEventStream(async ({ segment, signal }) => {
-    const turn = await runGroundedTurn({ llm, store, facts, pack, sessionId, userMessage: message, onSegment: segment, signal });
-    return { sessionId, reply: turn.reply, figures: turn.receipt?.figures };
+  return chatEventStream(async ({ segment, status, signal }) => {
+    const turn = await runGroundedTurn({ llm, store, facts, pack, sessionId, userMessage: message, onSegment: segment, onStatus: status, signal });
+    return { sessionId, reply: turn.reply, figures: turn.receipt?.figures, corrected: turn.receipt?.corrected };
   });
 };
 ```
+
+A calculated figure carries its parts, `"calculation": { "op": "difference", "from": [...] }`, and the list shows "2,100 − 1,676 = 424" with both sources. `"corrected": true` on the receipt means a wrong figure was written again before the reader saw it.
+
+## Find it again when a price changes
+
+`turn.record` is the host's copy, with the facts' keys. Store it with the message and pass the records to `findAffected` when a source changes: see [upgrade-0.3.md](upgrade-0.3.md#4-find-the-answers-a-change-reaches).
 
 ## Sign it
 

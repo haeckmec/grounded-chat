@@ -8,9 +8,11 @@ Pure: no fetch, env or fs, so it runs on a server, at the edge or in a browser.
 
 | Area | Exports | Notes |
 | --- | --- | --- |
-| Grounded turn | `runGroundedTurn`, `GroundedPack`, `GroundedToolOutcome`, `GroundedToolContext`, `GroundedTurnOptions`, `GroundedTurnResult`, `GroundedTurnLimits`, `ToolFailure` | One turn in which every figure rests on a fact; refuses unknown tools and arguments, survives a failing tool, stops with the reader, ends with a receipt |
-| Gate | `createGate`, `checkText`, `GatePolicy`, `GateSegment`, `GateReport`, `CheckedFigure`, `Verdict`, `DEFAULT_GATE_REPLACEMENT`, `DEFAULT_WITHHELD` | The check itself, pure: figures, links, leaks and the pack's own rule, on a stream or a whole text |
+| Grounded turn | `runGroundedTurn`, `GroundedPack`, `GroundedToolOutcome`, `GroundedToolContext`, `GroundedTurnOptions`, `GroundedTurnResult`, `GroundedTurnLimits`, `ToolFailure`, `Correction` | One turn in which every figure rests on a fact; refuses unknown tools and arguments, survives a failing tool, stops with the reader, ends with a receipt |
+| Gate | `createGate`, `checkText`, `GatePolicy`, `GateSegment`, `GateReport`, `HeldText`, `CheckedFigure`, `BlockedFigure`, `Verdict`, `DEFAULT_GATE_REPLACEMENT`, `DEFAULT_WITHHELD` | The check itself, pure: figures, links, leaks and the pack's own rule, on a stream or a whole text |
 | Facts | `Fact`, `factsFromText`, `mergeFacts`, `quantities`, `QuantityReader`, `FactStore`, `InMemoryFactStore`, `factStoreContractCases` | What figures rest on, how they are read, where they are kept |
+| Calculation | `calculate`, `formula`, `Calculation`, `CalculationRequest`, `CalculateOptions`, `Derivation`, `CalculationOp` | Sums on facts; `GroundedPack.calculate` offers them to the model |
+| Recall | `findAffected`, `createAnswerRecord`, `AnswerRecord`, `AffectedFigure` | Which past answers a changed source reaches |
 | Receipts | `createReceipt`, `receiptFigure`, `signReceipt`, `verifyReceipt`, `sha256` | Ed25519 through Web Crypto |
 | Turn engine of 0.1 | `runTurn`, `TurnPack`, `ToolOutcome`, `ToolContext`, `RunTurnOptions`, `RunTurnResult`, `TurnMetrics`, `DEFAULT_TURN_STRINGS` | One turn: tool loop, guard on every streamed piece, one 503 retry before any text, caps, retention, metrics. Persists the user message and the reply together, only on success |
 | Figure guard | `stripUnauthorizedNumbers`, `StreamingNumberGuard`, `findLeaks`, `hasLeak`, `FigureClass`, `moneyFigures`, `measureFigures`, `findAmountSpans`, `findMeasureSpans`, `DEFAULT_REPLACEMENTS` | One figure definition per class, shared by the streaming guard, the whole-reply guard and the leak check; streamed output equals whole-reply output for every cut |

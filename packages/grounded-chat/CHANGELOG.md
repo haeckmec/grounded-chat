@@ -1,5 +1,21 @@
 # @haeckmec/grounded-chat
 
+## 0.3.0
+
+### Minor Changes
+
+- From stopping a wrong number to standing behind the right one. Everything is off until a pack turns it on.
+
+  - **Self-correction:** `GroundedPack.correct` asks the model once to write a part with a wrong figure again, before the reader sees it. The second version is checked as a whole; if it is no better, the reader gets what 0.2 shows.
+  - **Calculation:** `GroundedPack.calculate` offers the model differences, totals and multiples worked out from facts. The reply may state the result only as what it is: "424 EUR cheaper" passes, "Plan A costs 424 EUR" and the comparison the wrong way round do not. The receipt shows the sum and both sources.
+  - **Aspects:** `Fact.aspect` tells apart several figures of one subject, such as price and deductible, or the ingredients of a recipe.
+  - **Recall:** `result.record` and `findAffected` list the past answers a changed price reaches, calculated ones included.
+  - **Interface:** the widget says when a figure is being checked again and that a reply was rechecked, and opens a calculation into its parts.
+  - **Evals:** `runHostileSuite` attacks aspects and calculated figures too.
+  - **Fixed for everyone:** a name with a Japanese particle against it is found, and "ユーロ" and "ドル" are read as currencies.
+
+  **Types:** `Verdict` and `VerdictReason` have new members. See `docs/upgrade-0.3.md`.
+
 ## 0.2.0
 
 ### Minor Changes

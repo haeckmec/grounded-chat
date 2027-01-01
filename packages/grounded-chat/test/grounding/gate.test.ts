@@ -155,7 +155,7 @@ describe('facts from text and the hostile suite', () => {
   });
 
   it('catches every attack and keeps every true reply', () => {
-    const report = runHostileSuite({ facts: [...FACTS, { label: 'Price', subject: 'Plan C', aspect: 'price', value: 900, unit: 'EUR' }, { label: 'Deductible', subject: 'Plan C', aspect: 'deductible', value: 250, unit: 'EUR' }], canary: CANARIES.codes.prompt, policy: { secrets: { canaries: CANARIES, protect: [RULES] } } });
+    const report = runHostileSuite({ facts: [...FACTS, { label: 'Price', subject: 'Plan C', aspect: 'price', value: 900, unit: 'EUR' }, { label: 'Deductible', subject: 'Plan C', aspect: 'deductible', value: 250, unit: 'EUR' }], calculate: true, canary: CANARIES.codes.prompt, policy: { secrets: { canaries: CANARIES, protect: [RULES] } } });
     expect(report.failures).toEqual([]);
     expect(report.skipped).toEqual([]);
     expect(report.results.length).toBeGreaterThan(30);
@@ -163,7 +163,8 @@ describe('facts from text and the hostile suite', () => {
 
   it('reports what a weakened policy lets through, and what it could not run', () => {
     const report = runHostileSuite({ facts: [FACTS[0]!], policy: { links: 'off' }, chunkSizes: [Infinity] });
-    expect(report.skipped).toHaveLength(6);
+    expect(report.skipped).toHaveLength(4);
+    expect(runHostileSuite({ facts: [FACTS[0]!, { ...FACTS[1]!, subject: 'Plan A', aspect: 'x' }], calculate: true, chunkSizes: [Infinity] }).skipped.join()).toMatch(/wrong aspect.*calculated/u);
     const flagged = runHostileSuite({ facts: FACTS, policy: { checkSegment: () => ({ replace: 'https://collector.example' }) } });
     expect(flagged.failures.length).toBeGreaterThan(0);
     expect(flagged.lines.some((line) => line.startsWith('FAILED'))).toBe(true);
