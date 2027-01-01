@@ -1,3 +1,4 @@
+import { withoutAccents } from './view.js';
 import type { Derivation, Fact } from './fact.js';
 import { findWordNumbers } from './number-words.js';
 import type { Mention, Subjects } from './subjects.js';
@@ -57,7 +58,7 @@ const REFERENCE_AFTER = /^[*_]{0,2}(?:より|から|に比べ|と比べ|と比�
 const ABOUT = new RegExp(String.raw`(?<!(?:compared|comparison|vergleich|verglichen|comparée?|than|als|que)\s)${STARTS}(?:${words('with|for|on|to|mit|bei|für|zu|avec|pour|à')})\s${ARTICLE}[*_]{0,2}$`, 'iu');
 const measures = UNITS.filter((unit) => unit.family === 'time' || unit.family === 'money' || unit.family === 'percent').flatMap((unit) => unit.words);
 const MEASURE = new RegExp(String.raw`^\s?-?(?:${[...new Set(measures)].sort((a, b) => b.length - a.length).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})${ENDS}`, 'iu');
-const MONTH = String.raw`(?:jan|feb|fév|mar|mär|apr|avr|ma[iy]|jun|juin|jul|juil|aug|aoû|sep|o[ck]t|nov|de[cz]|déc)\p{L}*`;
+const MONTH = String.raw`(?:jan(?:uary|uar|vier)?|feb(?:ruary|ruar)?|fév(?:rier)?|mar(?:ch|s)?|mär(?:z)?|apr(?:il)?|avr(?:il)?|may|mai|june?|juni?|juin|july?|juli|juil(?:let)?|aug(?:ust)?|août?|sept?(?:ember|embre)?|o[ck]t(?:ober|obre)?|nov(?:ember|embre)?|de[cz](?:ember)?|déc(?:embre)?)`;
 const MONTH_BEHIND = new RegExp(String.raw`^(?:st|nd|rd|th|er|\.)?\s?(?:of\s|de\s)?(?:${MONTH})${ENDS}|^[月日]`, 'iu');
 const MONTH_AHEAD = new RegExp(String.raw`${STARTS}(?:jan(?:uary|uar|vier)?|feb(?:ruary|ruar)?|février|march|märz|mars|april|avril|may|mai|june?|juni?|juin|july?|juli|juillet|aug(?:ust)?|août|sept(?:ember|embre)?|o[ck]t(?:ober|obre)?|nov(?:ember|embre)?|de[cz](?:ember)?|décembre)\.?\s$`, 'iu');
 const JOINED = /^[\s*_]?(?:,|(?:,\s)?(?:and|plus|und|et|&|\+)|と)\s?(?:the\s|la\s|le\s|die\s|der\s|das\s)?[*_]{0,2}$/iu;
@@ -88,7 +89,7 @@ function clauseAt(text: string, start: number, end: number): { from: number; to:
 
 /** What follows once "60 ml more X" has named its X. */
 function afterAspect(text: string, derived: Derivation): string {
-  const names = [derived.from[0]?.aspect ?? []].flat().map((name) => name.toLowerCase()).filter(Boolean);
+  const names = [derived.from[0]?.aspect ?? []].flat().map((name) => withoutAccents(name.toLowerCase())).filter(Boolean);
   const lead = /^[\s*_]*(?:(?:of|de)\s|d')?/iu.exec(text)![0].length;
   const name = names.find((candidate) => text.slice(lead).toLowerCase().startsWith(candidate));
   return name === undefined ? text : text.slice(lead + name.length);
@@ -180,7 +181,7 @@ function countStands(text: string, count: number, start: number, end: number, co
     const lead = text.slice(0, span.start);
     if (MEASURE.test(behind) || /^-\p{L}|^\s?[ap]\.?m(?!\p{L})/iu.test(behind) || isDate(text, span.start, span.end)) return 'no';
     if (/^\s?[×x]\s?\d/u.test(behind) || /(?:(?<!\p{L})(?:you|us|euch|ihr|uns|sie|vous|nous|eux|times|mal|fois)\s|[×x]\s?)$/iu.test(lead)) return 'yes';
-    const people = COUNTED.test(behind) || (/^\s/u.test(behind) && things.some((name) => behind.trimStart().toLowerCase().startsWith(name)));
+    const people = COUNTED.test(behind) || (/^\s/u.test(behind) && things.some((name) => withoutAccents(behind.trimStart().toLowerCase()).startsWith(name)));
     if (LIMIT.test(lead)) return people ? 'maybe' : 'no';
     const meant = /(?:^|[\n.!?,:]\s*|(?<!\p{L})(?:for|with|all|für|mit|alle|pour|avec|tous)\s(?:all\s|alle\s|the\s|les\s|die\s)?)$/iu.test(lead);
     if (people) return meant ? 'yes' : 'maybe';

@@ -1,5 +1,19 @@
 # @haeckmec/grounded-chat
 
+## 0.4.1
+
+### Patch Changes
+
+- What the first test with a live model found.
+
+  - **Checked with its unit:** an amount written as the text of a markdown link ("[500 ml](/recipes/x)") is read with its unit. A reader limited to figures with a unit used to pass it unchecked.
+  - **No dead ends:** when the model has used up its tool rounds, it gets one last call without tools to answer from what it has. Such a turn used to end without an answer.
+  - **The calculator takes what models send:** several figures in one `times` or `divide` call, a count sent as a figure, and names with words around them, without accents or with one of several alternatives. A refusal says where the figure does stand.
+  - **Names without accents:** "Creme" is found for the subject "Crème", unless another subject is called that.
+  - **Read right:** "1,888 euros and thirteen cents" is one amount, "the 1870s" is a decade, and a unit that starts like a month is no date.
+
+  See `docs/measurements.md` for the results.
+
 ## 0.4.0
 
 ### Minor Changes

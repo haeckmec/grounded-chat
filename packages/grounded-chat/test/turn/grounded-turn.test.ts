@@ -198,3 +198,40 @@ describe('runGroundedTurn', () => {
     await expect(run('Hi', { pack: { ...pack, tools: [{ ...PRICE_TOOL, parameters: { type: 'object', oneOf: [] } }] } })).rejects.toThrow('keyword "oneOf"');
   });
 });
+
+describe('what a live model does with tools', () => {
+  const calculation = (args: object): ToolCall => ({ id: 'calc', name: 'calculate', arguments: args as ToolCall['arguments'] });
+
+  it('works out every figure of one call', async () => {
+    const both = calculation({ op: 'times', count: 3, figures: [{ value: 1676, of: 'Plan A' }, { value: 2100, of: 'Plan B' }] });
+    const llm = createDummy([{ calls: [call('Plan A'), call('Plan B')] }, { calls: [both] }, { text: 'Plan A is 5028 EUR for 3 people a year, and Plan B 6300 EUR for 3 people.' }]);
+    const { run } = await setup({ llm, pack: { ...pack, calculate: true } });
+    const result = await run('What do the plans cost for 3 people?');
+    expect(result.toolFailures ?? []).toEqual([]);
+    expect(result.reply).toContain('5028');
+    expect(result.reply).toContain('6300');
+    expect(llm.requests[2]!.at(-1)!.content).toContain('"of":"Plan B"');
+  });
+
+  it('asks for an answer without tools once the rounds are used up', async () => {
+    const offered: number[] = [];
+    const scripted = createDummy([{ calls: [call('Plan A')] }, { calls: [call('Plan A')] }, { text: 'Plan A costs 1676 EUR a year.' }]);
+    const llm: LlmPort = { ...scripted, stream: (messages, tools, opts) => (offered.push(tools.length), scripted.stream!(messages, tools, opts)) };
+    const { run, store, id } = await setup({ llm, limits: { maxToolRounds: 2 } });
+    expect((await run('Price?')).reply).toBe('Plan A costs 1676 EUR a year.');
+    expect(offered).toEqual([1, 1, 0]);
+    // The line that asks for it is not part of the conversation.
+    expect(JSON.stringify(await store.listMessages(id))).not.toContain('no more tools');
+  });
+
+  it('falls back to the answer of the pack when that last call fails', async () => {
+    const scripted = createDummy([{ calls: [call('Plan A')] }, { calls: [call('Plan A')] }]);
+    const llm: LlmPort = { ...scripted, async *stream(messages, tools, opts) {
+      if (tools.length > 0) return yield* scripted.stream!(messages, tools, opts);
+      throw new LlmProviderError('busy', 429);
+    } };
+    const own = { ...pack, noAnswerReply: () => ({ text: 'Plan A costs 1676 EUR.', fromToolResults: true }) };
+    const { run } = await setup({ llm, pack: own, limits: { maxToolRounds: 2 } });
+    expect((await run('Price?')).reply).toBe('Plan A costs 1676 EUR.');
+  });
+});

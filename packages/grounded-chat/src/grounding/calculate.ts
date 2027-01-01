@@ -2,6 +2,7 @@ import type { CalculationOp, Derivation, Fact } from './fact.js';
 import { canonicalFact } from './fact.js';
 import { quantities, type QuantityReader } from './quantities.js';
 import { isDate } from './relation.js';
+import { withoutAccents } from './view.js';
 import { PERIODS, periodId, UNITS } from './units.js';
 
 /** A calculation a model asks for, as the host's `allow` sees it. */
@@ -34,7 +35,7 @@ export interface CalculationRequest {
 export const CALCULATE_TOOL = {
   name: 'calculate',
   description:
-    'Works out a figure from figures you were given: the difference of two, the sum of several, one times a count, or one divided by a count. Use it for every figure no source states, and never calculate yourself. Name each figure exactly as you were given it, with what it is of. Only the exact result can be shown.',
+    'Works out a figure from figures you were given: the difference of two, the sum of several, one times a count, or one divided by a count. For times and divide, list every figure in one call and each gets its own result. Use it for every figure no source states, and never calculate yourself. Name each figure exactly as you were given it, with what it is of. Only the exact result can be shown.',
   parameters: {
     type: 'object',
     properties: {
@@ -65,9 +66,23 @@ export const CALCULATE_TOOL = {
 const MEASURES = new Set(UNITS.map((unit) => unit.id));
 const MONEY = new Set(UNITS.filter((unit) => unit.family === 'money').map((unit) => unit.id));
 const TIMES = new Set(Object.keys(PERIODS).filter((id) => id !== 'person' && id !== 'child'));
-const low = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
+const low = (text: string) => withoutAccents(text).toLowerCase().replace(/\s+/g, ' ').trim();
+/** A name without what a model writes around it: "the large version of Plan B" and "Plan B (2027)" are Plan B. */
+const bare = (name: string) => low(name).replace(/\([^()]*\)/g, ' ').replace(/^.*\s(?:of|for|von|fur|de|du)\s(?:(?:an?|the|le|la|les|der|die|das|dem|den|un|une|ein|eine)\s)?/u, '').replace(/\s+/g, ' ').trim();
 const tidy = (value: number) => Number(value.toPrecision(12));
 const aspectOf = (fact: Fact) => (fact.aspect === undefined ? [] : [fact.aspect].flat()).map(low);
+
+const nameOf = (fact: Fact) => [fact.subject, aspectOf(fact)[0] ?? fact.label].filter(Boolean).join(', ');
+/** Whether the words name this part: its label or aspect, or one of several such as "oil or butter, melted". */
+const isPart = (fact: Fact, words: string) => [words, ...words.split(/\s(?:or|oder|ou)\s|[,/]/iu)].map(low).some((word) => word !== '' && (word === low(fact.label) || aspectOf(fact).includes(word)));
+
+/** Models often send the count as a second figure: "30 ml, 4 people". It is taken as the count when no source states it. */
+export function withCount(request: CalculationRequest, facts: readonly Fact[]): CalculationRequest {
+  const { op, count, figures } = request;
+  if ((op !== 'times' && op !== 'divide') || count !== undefined || figures.length < 2) return request;
+  const counts = figures.filter((figure) => Number.isInteger(figure.value) && !facts.some((fact) => fact.value === figure.value && (figure.unit === undefined || fact.unit === undefined || fact.unit === figure.unit)));
+  return counts.length === 1 ? { ...request, count: counts[0]!.value, figures: figures.filter((figure) => figure !== counts[0]) } : request;
+}
 
 /** The result of an operation on plain values. A division is rounded to 2 decimals, or to 3 digits for a small amount that is no money. */
 export function compute(op: CalculationOp, values: readonly number[], count = 1, unit?: string): number {
@@ -86,19 +101,30 @@ export function compute(op: CalculationOp, values: readonly number[], count = 1,
  */
 export function calculate(request: CalculationRequest, options: CalculateOptions): { fact: Fact } | { error: string } {
   const { reader } = options;
+  request = withCount(request, options.facts);
   const known = options.facts.filter((fact) => fact.derived === undefined).map((fact) => ({ fact, plain: canonicalFact(fact, reader) }));
   const from: Array<(typeof known)[number]> = [];
+  const names = (fact: Fact) => (fact.subject === undefined ? [] : [fact.subject, ...(fact.aliases ?? [])].map(low));
+  const subjects = new Set(known.flatMap(({ plain }) => names(plain)));
   for (const figure of request.figures) {
     const named = `${figure.value}${figure.unit ? ` ${figure.unit}` : ''}${figure.of ? ` of ${figure.of}` : ''}`;
+    const of = figure.of === undefined ? undefined : subjects.has(low(figure.of)) ? low(figure.of) : bare(figure.of);
     const fits = known.filter(({ plain }) => {
       if (Math.abs(plain.value - figure.value) > 1e-9 * Math.max(1, Math.abs(plain.value))) return false;
       if (figure.unit !== undefined && plain.unit !== undefined && reader.unitId(figure.unit) !== plain.unit) return false;
-      if (figure.of !== undefined && plain.subject !== undefined && ![plain.subject, ...(plain.aliases ?? [])].map(low).includes(low(figure.of))) return false;
-      return figure.what === undefined || low(plain.label) === low(figure.what) || aspectOf(plain).includes(low(figure.what));
+      // Without a name of its own, "20 ml of Campari" names the part.
+      const asPart = of !== undefined && !subjects.has(of) && isPart(plain, figure.of!);
+      if (of !== undefined && plain.subject !== undefined && !names(plain).includes(of) && !asPart) return false;
+      return figure.what === undefined || asPart || isPart(plain, figure.what);
     });
     const different = new Map(fits.map((fit) => [JSON.stringify([low(fit.plain.label), fit.plain.subject, aspectOf(fit.plain)[0], fit.plain.unit, fit.plain.per]), fit]));
-    if (different.size === 0) return { error: `No source states ${named}. Use the figures exactly as you were given them.` };
-    if (different.size > 1) return { error: `${named} could be several figures. Say which with "of" and "what": ${[...different.values()].slice(0, 6).map(({ plain }) => [plain.subject, aspectOf(plain)[0] ?? plain.label].filter(Boolean).join(', ')).join('; ')}.` };
+    if (different.size === 0) {
+      if (options.facts.some((fact) => fact.derived !== undefined && fact.value === figure.value)) return { error: `${named} is already a result, and results are not calculated with. State the results you have.` };
+      const near = known.filter(({ plain }) => plain.value === figure.value && (figure.unit === undefined || plain.unit === undefined || reader.unitId(figure.unit) === plain.unit));
+      const hint = near.length > 0 ? ` It is stated for: ${[...new Set(near.map(({ plain }) => nameOf(plain)))].slice(0, 6).join('; ')}. Name it with "of" and "what".` : ' Use the figures exactly as you were given them.';
+      return { error: `No source states ${named}.${hint}` };
+    }
+    if (different.size > 1) return { error: `${named} could be several figures. Say which with "of" and "what": ${[...different.values()].slice(0, 6).map(({ plain }) => nameOf(plain)).join('; ')}.` };
     from.push([...different.values()][0]!);
   }
   const facts = from.map(({ fact }) => fact);

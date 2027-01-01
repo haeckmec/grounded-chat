@@ -1,4 +1,4 @@
-import { calculate, CALCULATE_TOOL, formula, type Calculation, type CalculationRequest } from '../grounding/calculate.js';
+import { calculate, CALCULATE_TOOL, formula, withCount, type Calculation, type CalculationRequest } from '../grounding/calculate.js';
 import type { Fact } from '../grounding/fact.js';
 import { createGate, type GatePolicy, type GateReport, type GateSegment } from '../grounding/gate.js';
 import { quantities } from '../grounding/quantities.js';
@@ -131,6 +131,7 @@ const DEFAULT_MAX_TOOL_CALLS = 16;
 const DEFAULT_TOOL_TIMEOUT_MS = 20_000;
 const DEFAULT_CORRECTION_TIMEOUT_MS = 10_000;
 const CORRECTION_ROUNDS = 3;
+const NO_MORE_TOOLS = '[System: no more tools in this turn. Answer the last question now, in the same language, with what the tools returned. Say what is missing; never work out a figure yourself.]';
 
 /**
  * One chat turn in which every figure has to rest on a fact. Tools return facts instead of bare
@@ -204,7 +205,17 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
   }
 
   function runCalculation(call: ToolCall): { payload: unknown } | { error: string } {
-    const outcome = calculate(call.arguments as unknown as CalculationRequest, {
+    const request = withCount(call.arguments as unknown as CalculationRequest, facts);
+    if (request.figures.length < 2 || (request.op !== 'times' && request.op !== 'divide')) return calculateOne(request);
+    // "All of it for 6": a model names every figure in one call, and each is worked out on its own.
+    const outcomes = request.figures.map((figure) => ({ of: figure.of, what: figure.what, outcome: calculateOne({ ...request, figures: [figure] }) }));
+    const errors = outcomes.flatMap(({ outcome }) => ('error' in outcome ? [outcome.error] : []));
+    if (errors.length === outcomes.length) return { error: [...new Set(errors)].slice(0, 5).join(' ') };
+    return { payload: { results: outcomes.map(({ of, what, outcome }) => ({ of, what, ...('error' in outcome ? outcome : (outcome.payload as object)) })) } };
+  }
+
+  function calculateOne(request: CalculationRequest): { payload: unknown } | { error: string } {
+    const outcome = calculate(request, {
       facts,
       reader: pack.policy?.reader ?? quantities(),
       userMessages,
@@ -234,19 +245,22 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
     return segments.some((segment) => segment.text.trim() !== '');
   }
 
-  async function runRound(): Promise<{ turn: LlmTurn; spoke: boolean; seen: string }> {
+  let heard = 0;
+  async function runRound(offered: ToolSchema[] = tools): Promise<{ turn: LlmTurn; spoke: boolean; seen: string }> {
     const before = reply.length;
     for (;;) {
       let turn: LlmTurn | undefined;
       let received = false;
       let spoke = false;
       let characters = 0;
+      heard = 0;
       try {
-        for await (const event of untilAborted(streamTurn(llm, messages, tools, modelOpts), signal)) {
+        for await (const event of untilAborted(streamTurn(llm, messages, offered, modelOpts), signal)) {
           if (event.type === 'done') turn = event.turn;
           else {
             received = true;
             characters += event.text.length;
+            heard = characters;
             spoke = show(gate.push(event.text)) || spoke;
           }
           // A stopped reply needs no more words from the model, but its last event carries what the call cost.
@@ -385,14 +399,24 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
 
   try {
     let answered = false;
-    for (let round = 0; round < (limits.maxToolRounds ?? DEFAULT_MAX_ROUNDS); round++) {
+    const rounds = limits.maxToolRounds ?? DEFAULT_MAX_ROUNDS;
+    for (let round = 0; round <= rounds; round++) {
+      // Out of tool rounds, the model answers once more with what it has: that beats "please rephrase".
+      const last = round === rounds;
+      if (last && isTokenBudgetExceeded(session.tokenCount + tokensUsed, limits.tokenBudgetPerSession)) break;
+      // Without the line, models keep asking for tools they are no longer offered.
+      if (last) messages.push({ role: 'user', content: NO_MORE_TOOLS });
       llmRoundTrips++;
-      const { turn, spoke, seen } = await runRound();
+      const { turn, spoke, seen } = await runRound(last ? [] : tools).catch((error: unknown) => {
+        // The extra round is a bonus: when it fails before a word, the turn still has the pack's own answer.
+        if (!last || heard > 0 || signal?.aborted) throw error;
+        return { turn: {} as LlmTurn, spoke: false, seen: '' };
+      });
       tokensUsed += turn.tokensUsed ?? 0;
       const draft = gate.held();
       if (draft) {
         // A draft that ends the reply anyway, or goes on to a tool, and a session out of budget: shown as it is checked.
-        const worth = !turn.toolCalls?.length && !draft.checked.stopped && !isTokenBudgetExceeded(session.tokenCount + tokensUsed, limits.tokenBudgetPerSession);
+        const worth = (last || !turn.toolCalls?.length) && !draft.checked.stopped && !isTokenBudgetExceeded(session.tokenCount + tokensUsed, limits.tokenBudgetPerSession);
         if (worth) {
           answered = (await correct(seen)) || spoke;
           break;
@@ -403,7 +427,7 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
         answered = true;
         break;
       }
-      if (!turn.toolCalls?.length) {
+      if (last || !turn.toolCalls?.length) {
         answered = spoke;
         break;
       }

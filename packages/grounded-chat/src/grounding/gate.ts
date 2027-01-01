@@ -8,7 +8,7 @@ import { findWordNumbers } from './number-words.js';
 import { MAX_SEGMENT, nextCut } from './segments.js';
 import { contrasts, createSubjects, type Mention, type Subjects } from './subjects.js';
 import { UNITS } from './units.js';
-import { readingView } from './view.js';
+import { readingView, ADDRESS } from './view.js';
 
 /**
  * What the gate decided about one figure.
@@ -259,6 +259,7 @@ export function createGate(options: GateOptions): Gate {
       const figure = judge(quantity, start, view.text, mentions, ready, row, nameless, beside);
       let from = quantity.start;
       let to = quantity.end;
+      let link = '';
       if (figure.verdict === 'replaced') {
         // A bold mark opened before the figure and closed inside it would be left half open.
         for (const mark of ['**', '__', '*', '_', '`']) {
@@ -268,13 +269,22 @@ export function createGate(options: GateOptions): Gate {
           else if (text.slice(to).startsWith(mark)) to += mark.length;
           break;
         }
+        // "[50](/a) ml": the link goes as a whole, not its closing half.
+        const opened = text.lastIndexOf('[', from);
+        if (text.slice(from, to).includes('](') && opened > text.lastIndexOf(']', from)) {
+          // "[50 ml or 60](/a) ml": the link stays for what comes before the figure.
+          if (opened >= cursor && !/\p{N}/u.test(text.slice(opened, from))) from = opened;
+          else link = ADDRESS.exec(text.slice(text.indexOf('](', from)))?.[0] ?? '';
+        }
+        // A wrong figure is never left standing because its marks reach back over the one before.
+        if (to > cursor) from = Math.max(from, cursor);
         blocked.push({ text: view.text.slice(start, at(quantity.end) < 0 ? undefined : at(quantity.end)).trim(), reason: figure.reason ?? 'unknown', ...(figure.named ? { named: figure.named } : {}) });
       }
       if (from < cursor) continue;
       out += text.slice(cursor, from);
       const put = figure.verdict === 'replaced' ? replacement : text.slice(from, to);
       figures.push({ ...figure, start: out.length, end: out.length + put.length, text: put });
-      out += put;
+      out += put + link;
       cursor = to;
     }
     out += text.slice(cursor);

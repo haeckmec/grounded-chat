@@ -1,5 +1,5 @@
 import type { Fact } from './fact.js';
-import { readingView } from './view.js';
+import { readingView, withoutAccents } from './view.js';
 
 /** A subject's name in a text. */
 export interface Mention {
@@ -69,11 +69,19 @@ export function createSubjects(facts: readonly Fact[], otherNames: readonly stri
     }
   }
   for (const name of ambiguous) ids.delete(name);
+  // The plain spelling is the same name, unless another subject is called that or shares it.
+  // A short one is often a word of its own: "Thé" is not "the", and "Rosé" is not "rose".
+  const spelled = new Map<string, string | undefined>();
+  for (const [name, subject] of ids) {
+    const plain = withoutAccents(name);
+    if (plain !== name && plain.length > 4) spelled.set(plain, spelled.has(plain) && spelled.get(plain) !== subject ? undefined : subject);
+  }
+  for (const [plain, subject] of spelled) if (subject !== undefined && !ids.has(plain) && !ambiguous.has(plain)) ids.set(plain, subject);
   for (const name of otherNames) if (!ids.has(shown(name)) && !ambiguous.has(shown(name))) ids.set(shown(name), name);
   const names = [...ids.keys()].sort((a, b) => b.length - a.length);
   const pattern = names.length > 0 ? new RegExp(String.raw`(?<!${INSIDE})(?:${names.map(escape).join('|')})(?!${INSIDE})`, 'giu') : undefined;
   // "Pro" is a plan and "pro Monat" is not: a name of one word written with a capital is only that word with a capital.
-  const capital = new Set([...ofFacts, ...otherNames, ...facts.flatMap((fact) => fact.aliases ?? [])].filter((name) => /^\p{Lu}[^\s-]*$/u.test(name)).map(shown));
+  const capital = new Set([...ofFacts, ...otherNames, ...facts.flatMap((fact) => fact.aliases ?? [])].filter((name) => /^\p{Lu}[^\s-]*$/u.test(name)).map(shown).flatMap((name) => [name, withoutAccents(name)]));
   const parts = tellingWords(ids);
   const partPattern = parts.size > 0 ? new RegExp(String.raw`(?<![\p{L}\d])(?:${[...parts.keys()].sort((a, b) => b.length - a.length).map((word) => (word.length >= 6 ? `${escape(word)}\\p{L}*` : `${escape(word)}(?:s|es|e|en)?`)).join('|')})(?![\p{L}\d])`, 'giu') : undefined;
 
