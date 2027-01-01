@@ -1,7 +1,9 @@
+import { createAspects, type Aspects } from './aspects.js';
 import { canonicalFact, factsFromText, type Fact } from './fact.js';
 import { guardLinks, normalizeUrl, type LinkPolicy } from './links.js';
 import { quantities, type Quantity, type QuantityReader } from './quantities.js';
 import { createSecretCheck, type SecretPolicy } from './secrets.js';
+import { readRelation } from './relation.js';
 import { MAX_SEGMENT, nextCut } from './segments.js';
 import { createSubjects, type Mention, type Subjects } from './subjects.js';
 import { readingView } from './view.js';
@@ -10,14 +12,18 @@ import { readingView } from './view.js';
  * What the gate decided about one figure.
  * - `grounded`: a fact states the same value, and everything else the text says about it.
  * - `converted`: the same amount in another unit, by an exact factor.
+ * - `calculated`: the turn worked it out from facts, and the text says what it is.
  * - `said`: the user stated it, in a unit the pack lets users state.
  * - `flagged`: shown, but the text says more than the facts can back, or names its subject unclearly.
  * - `replaced`: no fact supports it, so the reader never saw it.
  */
-export type Verdict = 'grounded' | 'converted' | 'said' | 'flagged' | 'replaced';
+export type Verdict = 'grounded' | 'converted' | 'calculated' | 'said' | 'flagged' | 'replaced';
 
-/** Why a figure was flagged or replaced. */
-export type VerdictReason = 'unknown' | 'unit' | 'period' | 'subject';
+/**
+ * Why a figure was flagged or replaced. `aspect`: the source gives the number to another of the
+ * subject's figures. `calculation`: it was worked out, and the text gives it as something else.
+ */
+export type VerdictReason = 'unknown' | 'unit' | 'period' | 'subject' | 'aspect' | 'calculation';
 
 /** One figure of a reply after the check, with offsets into the text the reader sees. */
 export interface CheckedFigure {
@@ -29,6 +35,8 @@ export interface CheckedFigure {
   reason?: VerdictReason | undefined;
   /** The fact behind a figure that was shown. */
   fact?: Fact | undefined;
+  /** Further facts that fit the text just as well, such as two plans at the same price when it names neither. */
+  alsoFits?: readonly Fact[] | undefined;
   /** What the fact says and the text leaves out, such as the period of a price. */
   unstated?: Array<'unit' | 'period' | 'subject'> | undefined;
   /** The subject the text names for it, when that is what went wrong. */
@@ -70,11 +78,18 @@ export interface GatePolicy {
   maxReplyChars?: number | undefined;
 }
 
+/** A figure as the model wrote it, and why no reader saw it. */
+export interface BlockedFigure {
+  text: string;
+  reason: VerdictReason;
+  named?: string | undefined;
+}
+
 /** What the gate stopped, for the host's logs and evals. It holds what the model tried to say, so it never goes to a reader. */
 export interface GateReport {
   figures: CheckedFigure[];
   /** Figures as the model wrote them. */
-  blocked: Array<{ text: string; reason: VerdictReason; named?: string | undefined }>;
+  blocked: BlockedFigure[];
   removedLinks: string[];
   /** Set when the reply was ended early. */
   stopped?: 'secret' | 'pack' | 'length' | undefined;
@@ -87,6 +102,19 @@ export interface GateOptions {
   policy?: GatePolicy | undefined;
   /** What the user wrote, for `userUnits`. */
   userMessages?: readonly string[] | undefined;
+  /**
+   * Waits at the first piece with a figure no fact supports, so the host can have it written again.
+   * The gate then only collects, until `release` or `replace`.
+   */
+  hold?: boolean | undefined;
+}
+
+/** What a gate with `hold` is waiting with. */
+export interface HeldText {
+  /** The reply from the piece with the wrong figure on, as the model wrote it. */
+  draft: string;
+  /** What checking it gives now. */
+  checked: CheckedText;
 }
 
 /** Checks one reply as it is written. */
@@ -95,9 +123,25 @@ export interface Gate {
   push(delta: string): GateSegment[];
   /** Ends the reply, or one model round of it, and returns what was still held back. */
   end(): GateSegment[];
+  /** What is being held back because of a wrong figure; undefined when nothing is. Checked against the facts as they are now. */
+  held(): HeldText | undefined;
+  /** What another text would give in place of the held one, without showing it. */
+  tryInstead(text: string): CheckedText;
+  /** Shows what was held, its wrong figures replaced, and holds nothing back any more. */
+  release(): GateSegment[];
+  /** Shows another text in place of the held one, and holds nothing back any more. */
+  replace(text: string): GateSegment[];
   /** True once the reply was ended early; everything after is dropped. */
   readonly stopped: boolean;
   report(): GateReport;
+}
+
+type JudgedFigure = Omit<CheckedFigure, 'start' | 'end' | 'text'>;
+interface Match {
+  fact: Fact;
+  converted: boolean;
+  unit: 'same' | 'unstated' | 'unbacked';
+  period: 'same' | 'unstated' | 'unbacked' | 'loose';
 }
 
 /** The default text for a figure no fact supports. */
@@ -122,24 +166,28 @@ export function createGate(options: GateOptions): Gate {
   // A second look at what is about to be shown: taking markup out can join the halves of a code.
   const secretsShown = createSecretCheck(policy.secrets);
   const report: GateReport = { figures: [], blocked: [], removedLinks: [] };
+  let holding = options.hold === true;
+  let paused = false;
+  let ended = false;
   let buffer = '';
   let shown = '';
   let stopped = false;
   let round = 0;
   let carried: string | undefined;
   let columns: Array<string | undefined> | undefined;
-  let prepared: { source: readonly Fact[]; size: number; facts: Fact[]; reader: QuantityReader; subjects: Subjects; nameFigures: Fact[]; urls: Set<string>; said: Quantity[] } | undefined;
+  let prepared: { source: readonly Fact[]; size: number; facts: Fact[]; reader: QuantityReader; subjects: Subjects; aspects: Aspects; nameFigures: Fact[]; urls: Set<string>; said: Quantity[] } | undefined;
 
   function prepare() {
     const source = typeof options.facts === 'function' ? options.facts() : options.facts;
     if (prepared && prepared.source === source && prepared.size === source.length) return prepared;
     const reader = base.withNouns([...new Set([...source.flatMap((fact) => (fact.unit ? [fact.unit] : [])), ...(policy.userUnits ?? [])])]);
     const facts = source.map((fact) => canonicalFact(fact, reader));
+    for (const fact of facts) if (fact.derived) fact.derived = { ...fact.derived, from: fact.derived.from.map((leaf) => canonicalFact(leaf, reader)) };
     const urls = new Set(facts.flatMap((fact) => (fact.source?.url ? [normalizeUrl(fact.source.url) ?? ''] : [])).filter(Boolean));
     const said = policy.userUnits?.length ? (options.userMessages ?? []).flatMap((message) => reader.read(message)) : [];
     const subjects = createSubjects(facts, policy.otherSubjects ?? []);
     const nameFigures = [...subjects.ofFacts].flatMap((subject) => factsFromText(subject, reader, { label: subject, subject })).filter((fact) => fact.unit !== undefined);
-    prepared = { source, size: source.length, facts, reader, subjects, nameFigures, urls, said };
+    prepared = { source, size: source.length, facts, reader, subjects, aspects: createAspects(facts), nameFigures, urls, said };
     return prepared;
   }
 
@@ -182,6 +230,9 @@ export function createGate(options: GateOptions): Gate {
     let readable = view.text;
     for (const mention of mentions) readable = readable.slice(0, mention.start) + 'x'.repeat(mention.end - mention.start) + readable.slice(mention.end);
     readable = readable.replace(/\]\([^()\s]*\)|<?\b[a-z][a-z\d+.-]*:\/\/\S+|(?<=^|\s)\/(?!\d)[\w/#?=&.%:-]+/giu, (address) => 'x'.repeat(address.length));
+    // "Blend A" is no "blend": an aspect inside a subject's name says nothing about the figure.
+    let nameless = view.text;
+    for (const mention of mentions) if (!mention.weak) nameless = nameless.slice(0, mention.start) + '\u0000'.repeat(mention.end - mention.start) + nameless.slice(mention.end);
     const at = (rawIndex: number) => view.starts.findIndex((start) => start >= rawIndex);
     const found = ready.reader.read(text, { ...view, text: readable }).filter((quantity) => {
       // "the 10-day pass", "the 20ft one": part of a name the facts use, unless a fact states the figure too.
@@ -200,7 +251,8 @@ export function createGate(options: GateOptions): Gate {
     let cursor = 0;
     for (const quantity of found) {
       const start = at(quantity.start);
-      const figure = judge(quantity, start, view.text, mentions, ready, row);
+      const beside = ready.aspects.beside(nameless, start, start + quantity.text.length, quantity.unit);
+      const figure = judge(quantity, start, view.text, mentions, ready, row, beside);
       let from = quantity.start;
       let to = quantity.end;
       if (figure.verdict === 'replaced') {
@@ -249,9 +301,23 @@ export function createGate(options: GateOptions): Gate {
     return header ? { columnOf: (index) => header[cell(index)] } : undefined;
   }
 
-  function judge(quantity: Quantity, start: number, text: string, mentions: readonly Mention[], ready: NonNullable<typeof prepared>, row: ReturnType<typeof readRow>): Omit<CheckedFigure, 'start' | 'end' | 'text'> {
-    const { facts, reader } = ready;
-    const matches: Array<{ fact: Fact; converted: boolean; unit: 'same' | 'unstated' | 'unbacked'; period: 'same' | 'unstated' | 'unbacked' | 'loose' }> = [];
+  function judge(quantity: Quantity, start: number, text: string, mentions: readonly Mention[], ready: NonNullable<typeof prepared>, row: ReturnType<typeof readRow>, beside: readonly string[]): JudgedFigure {
+    const own = judgeStated(quantity, start, text, mentions, ready, row, beside);
+    if (own.verdict !== 'replaced' && own.verdict !== 'flagged') return own;
+    const { matches } = matching(quantity, ready.facts.filter((fact) => fact.derived), ready.reader);
+    if (matches.length === 0) return own;
+    const read = matches.map((match) => ({ match, relation: readRelation(text, start, start + quantity.text.length, mentions, match.fact.derived!, ready.subjects, carried) }));
+    const best = read.find((entry) => entry.relation === 'stated') ?? read.find((entry) => entry.relation === 'unclear');
+    if (!best) return own.verdict === 'flagged' && read.every((entry) => entry.relation === 'missing') ? own : { verdict: 'replaced', reason: 'calculation' };
+    const { fact, unit, period } = best.match;
+    const shared = fact.derived!.op === 'divide' && (quantity.per === 'person' || quantity.per === 'child');
+    const reason = best.relation === 'unclear' ? 'calculation' : unit === 'unbacked' ? 'unit' : !shared && (period === 'unbacked' || period === 'loose') ? 'period' : undefined;
+    const unstated = [...(unit === 'unstated' ? (['unit'] as const) : []), ...(period === 'unstated' ? (['period'] as const) : [])];
+    return { verdict: reason ? 'flagged' : 'calculated', ...(reason ? { reason } : {}), fact, ...(unstated.length > 0 ? { unstated } : {}) };
+  }
+
+  function matching(quantity: Quantity, facts: readonly Fact[], reader: QuantityReader) {
+    const matches: Match[] = [];
     let wrongUnit = false;
     let wrongPeriod = false;
     for (const fact of facts) {
@@ -281,25 +347,44 @@ export function createGate(options: GateOptions): Gate {
       }
       matches.push({ fact, converted, unit, period });
     }
+    return { matches, wrongUnit, wrongPeriod };
+  }
+
+  function judgeStated(quantity: Quantity, start: number, text: string, mentions: readonly Mention[], ready: NonNullable<typeof prepared>, row: ReturnType<typeof readRow>, beside: readonly string[]): JudgedFigure {
+    const { reader } = ready;
+    const { matches: all, wrongUnit, wrongPeriod } = matching(quantity, ready.facts.filter((fact) => !fact.derived), reader);
+    let matches = all;
+    let wrongAspect = false;
+    let noAspect = false;
+    if (beside.length > 0 && all.length > 0) {
+      const aspect = (match: Match) => ready.aspects.idOf(match.fact);
+      matches = all.filter((match) => beside.includes(aspect(match)!));
+      // The text says which figure it is and the source does not: shown, with a mark.
+      if (matches.length === 0) noAspect = (matches = all.filter((match) => aspect(match) === undefined)).length > 0;
+      wrongAspect = matches.length === 0;
+    }
 
     if (matches.length === 0) {
       const units = (policy.userUnits ?? []).map((unit) => reader.unitId(unit));
       if (quantity.unit && units.includes(quantity.unit) && ready.said.some((said) => said.unit === quantity.unit && said.values.some((value) => quantity.values.includes(value)))) return { verdict: 'said' };
-      return { verdict: 'replaced', reason: wrongPeriod ? 'period' : wrongUnit ? 'unit' : 'unknown' };
+      return { verdict: 'replaced', reason: wrongAspect ? 'aspect' : wrongPeriod ? 'period' : wrongUnit ? 'unit' : 'unknown' };
     }
 
-    const rank = (match: (typeof matches)[number]) => (match.unit === 'same' ? 0 : match.unit === 'unstated' ? 1 : 8) + (match.period === 'same' ? 0 : match.period === 'unstated' ? 2 : 4) + (match.converted ? 1 : 0);
+    const rank = (match: Match) => (match.unit === 'same' ? 0 : match.unit === 'unstated' ? 1 : 8) + (match.period === 'same' ? 0 : match.period === 'unstated' ? 2 : 4) + (match.converted ? 1 : 0);
     matches.sort((a, b) => rank(a) - rank(b));
-    const settle = (match: (typeof matches)[number], flag?: VerdictReason, named?: string): Omit<CheckedFigure, 'start' | 'end' | 'text'> => {
-      const reason = match.unit === 'unbacked' ? 'unit' : match.period === 'unbacked' || match.period === 'loose' ? 'period' : flag;
+    const settle = (match: Match, flag?: VerdictReason, named?: string): JudgedFigure => {
+      const reason = match.unit === 'unbacked' ? 'unit' : match.period === 'unbacked' || match.period === 'loose' ? 'period' : (flag ?? (noAspect ? 'aspect' : undefined));
       const unstated: Array<'unit' | 'period' | 'subject'> = [];
       if (match.unit === 'unstated') unstated.push('unit');
       if (match.period === 'unstated') unstated.push('period');
       if (match.fact.subject && !named && policy.subjects !== 'off' && mentions.length === 0 && carried === undefined) unstated.push('subject');
+      const unnamed = unstated.includes('subject');
+      const alsoFits = matches.filter((other) => other !== match && rank(other) === rank(match) && (unnamed || other.fact.subject === match.fact.subject)).map((other) => other.fact);
       return {
         verdict: reason ? 'flagged' : match.converted ? 'converted' : 'grounded',
         ...(reason ? { reason } : {}),
         fact: match.fact,
+        ...(alsoFits.length > 0 ? { alsoFits } : {}),
         ...(unstated.length > 0 ? { unstated } : {}),
         ...(named ? { named } : {}),
       };
@@ -320,6 +405,9 @@ export function createGate(options: GateOptions): Gate {
       const other = governed.others.map(owns).find(Boolean);
       if (other && alike && ready.subjects.ofFacts.has(alike) && !owns(alike)) return settle(other, 'subject', alike);
       if (other && !governed.strong && governed.distant) return settle(other);
+      // "Plan B, deductible 500": the name stands further off, but Plan B has a deductible and it is another.
+      const knows = beside.length > 0 && !governed.alike && ready.facts.some((fact) => fact.subject !== undefined && ready.subjects.idOf(fact.subject) === governed.subject && beside.includes(ready.aspects.idOf(fact)!));
+      if (knows && !other && governed.distant && policy.subjects !== 'flag') return { verdict: 'replaced', reason: 'subject', named: governed.subject };
       if (governed.strong && !other && policy.subjects !== 'flag') return { verdict: 'replaced', reason: 'subject', named: governed.subject };
       return settle(other ?? matches[0]!, 'subject', governed.subject);
     }
@@ -330,33 +418,92 @@ export function createGate(options: GateOptions): Gate {
     return settle(general ?? matches[0]!);
   }
 
-  function drain(ended: boolean): GateSegment[] {
+  /** What `text` gives from here on; the gate itself stays where it is. */
+  function look(text: string): CheckedText {
+    const [figures, blocked, links, from] = [report.figures.length, report.blocked.length, report.removedLinks.length, shown.length];
+    const back = mark();
+    buffer = text;
+    ended = true;
+    const out = release().map((segment) => segment.text).join('');
+    const checked: CheckedText = {
+      text: out,
+      figures: report.figures.slice(figures).map((figure) => ({ ...figure, start: figure.start - from, end: figure.end - from })),
+      blocked: report.blocked.slice(blocked),
+      removedLinks: report.removedLinks.slice(links),
+      ...(report.stopped ? { stopped: report.stopped } : {}),
+    };
+    back();
+    return checked;
+  }
+
+  /** Remembers where the reply stands; calling the result goes back there. */
+  function mark(): () => void {
+    const before = { buffer, shown, stopped, round, carried, columns: columns && [...columns], ended, paused, holding, why: report.stopped };
+    const sizes = [report.figures.length, report.blocked.length, report.removedLinks.length] as const;
+    const tails = [secrets.mark(), secretsShown.mark()];
+    return () => {
+      ({ buffer, shown, stopped, round, carried, columns, ended, paused, holding } = before);
+      report.stopped = before.why;
+      [report.figures.length, report.blocked.length, report.removedLinks.length] = sizes;
+      for (const back of tails) back();
+    };
+  }
+
+  function drain(): GateSegment[] {
     const segments: GateSegment[] = [];
-    while (!stopped && buffer) {
+    while (!stopped && !paused && buffer) {
       const cut = nextCut(buffer, ended);
       if (cut === 0) break;
+      const back = holding ? mark() : undefined;
       const piece = buffer.slice(0, cut);
       buffer = buffer.slice(cut);
-      segments.push(...checkPiece(piece));
+      const checked = checkPiece(piece);
+      // A reply that ended here stays ended: only a wrong figure is worth another try.
+      if (back && !stopped && checked.some((segment) => segment.figures.some((figure) => figure.verdict === 'replaced'))) {
+        back();
+        paused = true;
+        break;
+      }
+      segments.push(...checked);
     }
     return segments;
+  }
+
+  function release(): GateSegment[] {
+    holding = false;
+    paused = false;
+    return drain();
   }
 
   return {
     push(delta) {
       if (stopped || !delta) return [];
-      if (round > 0 && !buffer) {
+      ended = false;
+      if (round > 0 && (!buffer || paused)) {
         // A new model round is a new sentence; two rounds ending and starting in digits must not join into one number.
         round = 0;
-        if (shown && !/\s$/u.test(shown)) buffer = /\d$/u.test(shown) ? '\n\n' : /^\s/u.test(delta) ? '' : ' ';
+        const last = paused ? buffer : shown;
+        if (last && !/\s$/u.test(last)) buffer += /\d$/u.test(last) ? '\n\n' : /^\s/u.test(delta) ? '' : ' ';
       }
       buffer += delta;
-      return drain(false);
+      return drain();
     },
     end() {
-      const segments = drain(true);
+      ended = true;
+      const segments = drain();
       round = 1;
       return segments;
+    },
+    held() {
+      return paused ? { draft: buffer, checked: look(buffer) } : undefined;
+    },
+    tryInstead: look,
+    release,
+    replace(text) {
+      buffer = text;
+      ended = true;
+      round = 1;
+      return release();
     },
     get stopped() {
       return stopped;

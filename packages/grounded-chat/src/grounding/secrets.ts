@@ -15,8 +15,15 @@ export interface SecretPolicy {
 
 const wordsOf = (text: string) => readingView(text).text.toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
 
+/** A check that remembers the end of what it has seen. */
+export interface SecretCheck {
+  found(piece: string): boolean;
+  /** Remembers where the check stands; calling the result goes back there. */
+  mark(): () => void;
+}
+
 /** Finds planted codes and verbatim copies of protected text across the pieces of one reply. */
-export function createSecretCheck(policy: SecretPolicy | undefined): { found(piece: string): boolean } {
+export function createSecretCheck(policy: SecretPolicy | undefined): SecretCheck {
   const run = policy?.run ?? 8;
   const grams = new Set<string>();
   const add = (text: string, change: (gram: string) => void) => {
@@ -28,6 +35,10 @@ export function createSecretCheck(policy: SecretPolicy | undefined): { found(pie
   let tail: string[] = [];
   let tailText = '';
   return {
+    mark() {
+      const before = { tail, tailText };
+      return () => void ({ tail, tailText } = before);
+    },
     found(piece) {
       if (!policy) return false;
       const text = tailText + piece;

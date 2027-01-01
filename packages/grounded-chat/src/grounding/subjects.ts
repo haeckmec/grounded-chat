@@ -43,6 +43,8 @@ const LISTED = /^\s?(?:,|(?:,\s)?(?:and|or|und|oder|et|ou|&))\s(?:the\s|le\s|la\
 
 const TOPIC = /^[^\p{L}\d]*(?:(?:and|but|et|mais|und|aber)\s)?(?:for|with|on|pour|avec|sur|für|mit|bei)\s(?:the\s|le\s|la\s|l'|d[eia][nsemr]\s|die\s)?$/iu;
 
+// Japanese sets its particles right against a name: "Plan Aは1676".
+const INSIDE = String.raw`(?!\p{Script=Hiragana})[\p{L}\d]`;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]+');
 
 /** Reads subjects from the facts' names and aliases, longest name first. */
@@ -65,7 +67,7 @@ export function createSubjects(facts: readonly Fact[], otherNames: readonly stri
   for (const name of ambiguous) ids.delete(name);
   for (const name of otherNames) if (!ids.has(shown(name))) ids.set(shown(name), name);
   const names = [...ids.keys()].sort((a, b) => b.length - a.length);
-  const pattern = names.length > 0 ? new RegExp(String.raw`(?<![\p{L}\d])(?:${names.map(escape).join('|')})(?![\p{L}\d])`, 'giu') : undefined;
+  const pattern = names.length > 0 ? new RegExp(String.raw`(?<!${INSIDE})(?:${names.map(escape).join('|')})(?!${INSIDE})`, 'giu') : undefined;
   // "Pro" is a plan and "pro Monat" is not: a name of one word written with a capital is only that word with a capital.
   const capital = new Set([...ofFacts, ...otherNames, ...facts.flatMap((fact) => fact.aliases ?? [])].filter((name) => /^\p{Lu}[^\s-]*$/u.test(name)).map(shown));
   const parts = tellingWords(ids);

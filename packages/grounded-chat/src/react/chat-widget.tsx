@@ -139,6 +139,17 @@ export function ChatWidget<L extends string>(props: ChatWidgetProps<L>) {
     scrollContainerRef.current?.scrollTo?.({ top: scrollContainerRef.current.scrollHeight, behavior: 'smooth' });
   }, [chat.messages, chat.loading]);
 
+  // Most corrections are quick; a line that flashes up would only worry the reader.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!chat.correcting) {
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), 400);
+    return () => clearTimeout(timer);
+  }, [chat.correcting]);
+
   function showToast(message: string) {
     setToast(message);
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
@@ -238,7 +249,7 @@ export function ChatWidget<L extends string>(props: ChatWidgetProps<L>) {
           return (
             <div key={index} className={isUser ? classes.rowUser : classes.rowAssistant}>
               <span className={join(classes.bubble, isUser ? classes.bubbleUser : classes.bubbleAssistant)} style={isUser ? accentStyle : undefined}>
-                {message.figures ? <GroundedText text={message.content} figures={message.figures} strings={props.groundedTextStrings?.[language]} /> : message.content}
+                {message.figures ? <GroundedText text={message.content} figures={message.figures} {...(message.corrected ? { corrected: true } : {})} strings={props.groundedTextStrings?.[language]} /> : message.content}
               </span>
             </div>
           );
@@ -247,6 +258,11 @@ export function ChatWidget<L extends string>(props: ChatWidgetProps<L>) {
         {chat.loading && !chat.streaming && <p className={classes.typing}>{t.typing}</p>}
         {chat.error && <p className={classes.error} role="alert">{chat.error}</p>}
       </div>
+
+      {/* Outside the log, so a screen reader says it once and does not read the reply again. */}
+      <p className={join(classes.typing, 'gc-status')} role="status" hidden={!slow}>
+        {slow ? t.correcting : ''}
+      </p>
 
       {!hasUserMessage && (
         <div className={classes.replies}>

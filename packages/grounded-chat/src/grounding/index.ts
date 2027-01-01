@@ -1,4 +1,6 @@
-export { factsFromText, type Fact } from './fact.js';
+export { factsFromText, type CalculationOp, type Derivation, type Fact } from './fact.js';
+export { calculate, formula, type Calculation, type CalculateOptions, type CalculationRequest } from './calculate.js';
+export { createAnswerRecord, findAffected, type AffectedFigure, type AnswerRecord, type FactChange, type FindAffectedOptions, type RecordedFact, type RecordedFigure } from './recall.js';
 export { quantities, type Quantity, type QuantityOptions, type QuantityReader } from './quantities.js';
 export type { UnitDefinition } from './units.js';
 export type { LinkPolicy } from './links.js';
@@ -8,6 +10,7 @@ export {
   createGate,
   DEFAULT_GATE_REPLACEMENT,
   DEFAULT_WITHHELD,
+  type BlockedFigure,
   type CheckedFigure,
   type CheckedText,
   type Gate,
@@ -15,6 +18,7 @@ export {
   type GatePolicy,
   type GateReport,
   type GateSegment,
+  type HeldText,
   type SegmentDecision,
   type Verdict,
   type VerdictReason,

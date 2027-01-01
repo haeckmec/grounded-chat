@@ -74,7 +74,7 @@ export function factStoreContractCases(): FactStoreContractCase[] {
       async run(makeStore, newSession) {
         const store = await makeStore();
         const [one, two] = [await newSession(), await newSession()];
-        const full = fact(1.5, { key: 'a', unit: 'EUR', per: 'month', subject: 'A', aliases: ['a one'], source: { label: 'List', url: 'https://example.test/list' } });
+        const full = fact(1.5, { key: 'a', unit: 'EUR', per: 'month', subject: 'A', aliases: ['a one'], aspect: ['base', 'basic'], source: { label: 'List', url: 'https://example.test/list' } });
         await store.saveFacts(one, [full, fact(2)]);
         const facts = await store.listFacts(one);
         const sorted = (value: unknown): string => JSON.stringify(value, (_, inner: unknown) => (inner && typeof inner === 'object' && !Array.isArray(inner) ? Object.fromEntries(Object.entries(inner).sort()) : inner));

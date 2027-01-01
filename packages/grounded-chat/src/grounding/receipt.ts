@@ -1,3 +1,4 @@
+import type { CalculationOp, Fact } from './fact.js';
 import type { CheckedFigure, Verdict, VerdictReason } from './gate.js';
 
 /** One figure on a receipt: what the reader saw, the verdict, and the fact behind it. */
@@ -14,6 +15,8 @@ export interface ReceiptFigure {
   per?: string | undefined;
   subject?: string | undefined;
   source?: { label: string; url?: string | undefined } | undefined;
+  /** How a calculated figure came about, part by part. */
+  calculation?: { op: CalculationOp; from: Array<Pick<ReceiptFigure, 'label' | 'value' | 'unit' | 'per' | 'subject' | 'source'>>; count?: number | undefined } | undefined;
   unstated?: Array<'unit' | 'period' | 'subject'> | undefined;
 }
 
@@ -29,6 +32,8 @@ export interface Receipt {
   /** SHA-256 of the reply exactly as shown. */
   reply: string;
   figures: ReceiptFigure[];
+  /** Set when a wrong figure was written again before the reader saw it. */
+  corrected?: true | undefined;
 }
 
 /** A receipt with the host's Ed25519 signature over it. */
@@ -56,6 +61,15 @@ export async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+const publicFields = (fact: Fact) => ({
+  label: fact.label,
+  value: fact.value,
+  ...(fact.unit === undefined ? {} : { unit: fact.unit }),
+  ...(fact.per === undefined ? {} : { per: fact.per }),
+  ...(fact.subject === undefined ? {} : { subject: fact.subject }),
+  ...(fact.source === undefined ? {} : { source: fact.source }),
+});
+
 /** A figure as a reader may see it: the fact's public fields, never what the model tried to say. */
 export function receiptFigure(figure: CheckedFigure): ReceiptFigure {
   const { start, end, text, verdict, reason, fact, unstated } = figure;
@@ -65,24 +79,16 @@ export function receiptFigure(figure: CheckedFigure): ReceiptFigure {
     text,
     verdict,
     ...(reason ? { reason } : {}),
-    ...(fact
-      ? {
-          label: fact.label,
-          value: fact.value,
-          ...(fact.unit === undefined ? {} : { unit: fact.unit }),
-          ...(fact.per === undefined ? {} : { per: fact.per }),
-          ...(fact.subject === undefined ? {} : { subject: fact.subject }),
-          ...(fact.source === undefined ? {} : { source: fact.source }),
-        }
-      : {}),
+    ...(fact ? publicFields(fact) : {}),
+    ...(fact?.derived ? { calculation: { op: fact.derived.op, from: fact.derived.from.map(publicFields), ...(fact.derived.count === undefined ? {} : { count: fact.derived.count }) } } : {}),
     ...(unstated ? { unstated } : {}),
   };
 }
 
 /** Writes the receipt of one finished reply. */
-export async function createReceipt(input: { sessionId: string; turn: number; at: Date; reply: string; figures: readonly CheckedFigure[] }): Promise<Receipt> {
+export async function createReceipt(input: { sessionId: string; turn: number; at: Date; reply: string; figures: readonly CheckedFigure[]; corrected?: boolean | undefined }): Promise<Receipt> {
   const [conversation, reply] = await Promise.all([sha256(input.sessionId), sha256(input.reply)]);
-  return { v: 1, conversation, turn: input.turn, at: input.at.toISOString(), reply, figures: input.figures.map(receiptFigure) };
+  return { v: 1, conversation, turn: input.turn, at: input.at.toISOString(), reply, figures: input.figures.map(receiptFigure), ...(input.corrected ? { corrected: true } : {}) };
 }
 
 // The same receipt must give the same bytes wherever it is checked, whatever order a database or a JSON library put its keys in.

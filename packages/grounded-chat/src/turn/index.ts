@@ -14,6 +14,7 @@ export {
   type TurnSnapshot,
   type TurnStrings,
 } from './run-turn.js';
+export type { Correction } from './correction.js';
 export {
   runGroundedTurn,
   type GroundedPack,

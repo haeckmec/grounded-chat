@@ -1,6 +1,18 @@
 import type { QuantityReader } from './quantities.js';
 import { PERIODS, periodId } from './units.js';
 
+/** What the turn can work out from facts: `a - b`, a total, a figure times a count, a figure split by a count. */
+export type CalculationOp = 'difference' | 'sum' | 'times' | 'divide';
+
+/** How a calculated fact came about. */
+export interface Derivation {
+  op: CalculationOp;
+  /** The facts it rests on; for a difference, the larger one first. */
+  from: readonly Fact[];
+  /** What `times` and `divide` counted with. */
+  count?: number | undefined;
+}
+
 /** Something a tool or a document states: the only thing a figure in a reply can rest on. */
 export interface Fact {
   /**
@@ -19,6 +31,14 @@ export interface Fact {
   subject?: string | undefined;
   /** Other names of the subject. */
   aliases?: readonly string[] | undefined;
+  /**
+   * Which of the subject's amounts this is, when it has several in one unit: "deductible", or an
+   * ingredient. The first name counts as its identity, further ones are other ways to write it, in any
+   * language. A reply that puts the figure next to another known aspect is stopped.
+   */
+  aspect?: string | readonly string[] | undefined;
+  /** Set by the turn's own calculation: what it was worked out from. A tool never fills this in. */
+  derived?: Derivation | undefined;
   /** Where it comes from; shown on the receipt, and its address becomes one a reply may link to. */
   source?: { label: string; url?: string | undefined } | undefined;
 }

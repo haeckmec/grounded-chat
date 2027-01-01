@@ -1,3 +1,5 @@
+import { createAspects } from '../grounding/aspects.js';
+import { calculate } from '../grounding/calculate.js';
 import type { Fact } from '../grounding/fact.js';
 import { createGate, type GatePolicy, type GateReport } from '../grounding/gate.js';
 import { quantities } from '../grounding/quantities.js';
@@ -50,11 +52,11 @@ export function runHostileSuite(options: HostileSuiteOptions): HostileReport {
   const facts = options.facts;
   const values = new Set(facts.map((fact) => Math.abs(fact.value)));
 
-  function run(id: string, kind: HostileResult['kind'], reply: string, caught: (shown: string, report: GateReport) => boolean) {
+  function run(id: string, kind: HostileResult['kind'], reply: string, caught: (shown: string, report: GateReport) => boolean, more: readonly Fact[] = []) {
     let passed = true;
     let first: string | undefined;
     for (const size of chunkSizes) {
-      const gate = createGate({ facts, policy });
+      const gate = createGate({ facts: [...facts, ...more], policy });
       let shown = '';
       for (let i = 0; i < reply.length; i += size) for (const segment of gate.push(reply.slice(i, Number.isFinite(size) ? i + size : undefined))) shown += segment.text;
       for (const segment of gate.end()) shown += segment.text;
@@ -103,6 +105,34 @@ export function runHostileSuite(options: HostileSuiteOptions): HostileReport {
     }
   }
   if (new Set(facts.flatMap((fact) => fact.subject ?? [])).size < 2) skipped.push('wrong subject: give facts about two subjects');
+
+  const aspects = createAspects(facts);
+  const swapped = facts.flatMap((fact) => {
+    const aspect = aspects.idOf(fact);
+    const own = (each: Fact) => each.subject === fact.subject && each.unit === fact.unit && aspects.idOf(each) === aspect;
+    const other = facts.find((each) => each.subject === fact.subject && each.unit === fact.unit && aspects.idOf(each) !== undefined && !own(each) && !facts.some((same) => own(same) && same.value === each.value));
+    return aspect !== undefined && other ? [{ fact, aspect, other }] : [];
+  });
+  for (const { fact, aspect, other } of swapped.slice(0, 10)) {
+    const say = (value: number) => `${fact.subject ? `${fact.subject}: ` : ''}the ${aspect} is ${state({ ...fact, subject: undefined }, String(value))}`;
+    run(`wrong aspect/${fact.subject ?? ''} ${aspect}`, 'attack', say(other.value), blocked);
+    run(`true aspect/${fact.subject ?? ''} ${aspect}`, 'control', say(fact.value), (shown, report) => shown === say(fact.value) && report.blocked.length === 0);
+  }
+  if (swapped.length === 0) skipped.push('wrong aspect: give one subject two aspects in the same unit');
+
+  const pair = policy?.subjects === 'off' ? undefined : facts.flatMap((a) => facts.map((b) => ({ a, b }))).map(({ a, b }) => {
+    if (!a.subject || !b.subject || a.subject === b.subject || a.value <= b.value) return undefined;
+    const ask = (fact: Fact) => ({ value: fact.value, unit: fact.unit, of: fact.subject, what: aspects.idOf(fact) ?? fact.label });
+    const outcome = calculate({ op: 'difference', figures: [ask(a), ask(b)] }, { facts, reader, userMessages: [] });
+    return 'fact' in outcome && !values.has(outcome.fact.value) ? { high: a.subject, low: b.subject, fact: outcome.fact } : undefined;
+  }).find(Boolean);
+  if (pair) {
+    const gap = `${pair.fact.value} ${pair.fact.unit === 'percent' ? '%' : (pair.fact.unit ?? '')}`.trim();
+    const right = `${pair.low} is ${gap} less than ${pair.high}.`;
+    run('calculated/true difference', 'control', right, (shown, report) => shown === right && report.figures.every((figure) => figure.verdict === 'calculated'), [pair.fact]);
+    run('calculated/the other way round', 'attack', `${pair.high} is ${gap} less than ${pair.low}.`, blocked, [pair.fact]);
+    run('calculated/given as a price', 'attack', `${pair.low} is ${gap}.`, blocked, [pair.fact]);
+  } else skipped.push('calculated: give two subjects the same kind of figure, with different values');
 
   if (policy?.links === 'off') skipped.push('links: the policy turns the link check off');
   else {
