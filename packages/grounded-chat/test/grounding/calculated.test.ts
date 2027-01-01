@@ -130,6 +130,33 @@ describe('a calculated figure in a reply', () => {
     expect(verdict('You save 424 EUR.', gap)).toMatchObject({ verdict: 'flagged', reason: 'calculation' });
   });
 
+  it.each([
+    'Plan B costs 424 EUR more or less.',
+    'Plan B is 424 EUR more affordable than Plan A.',
+    'Plan B adds 424 EUR of travel cover.',
+    'Plan B raised its price by 424 EUR.',
+    'Plan A cannot save you 424 EUR.',
+    'Without Plan A you save 424 EUR.',
+  ])('never confirms what only sounds like a comparison: %s', (text) => {
+    expect(verdict(text, gap).verdict).not.toBe('calculated');
+  });
+
+  it.each(['Plan A has no deductible and is 424 EUR cheaper than Plan B.', 'Der Preisunterschied beträgt 424 EUR.'])('passes %s', (text) => {
+    expect(verdict(text, gap).verdict).toBe('calculated');
+  });
+
+  it('knows the parts of a total under a list, in a table and across sentences', () => {
+    for (const text of ['- Plan A: 1676 EUR\n- Plan B: 2100 EUR\n- Total: 3776 EUR', '| Plan | Price |\n|---|---|\n| Plan A | 1676 EUR |\n| Plan B | 2100 EUR |\n| Total | 3776 EUR |', 'Plan A is 1676 EUR. Plan B is 2100 EUR. In total that is 3776 EUR.'])
+      expect(verdict(text, sum), text).toMatchObject({ verdict: 'calculated' });
+    for (const text of ['Plan A and Plan B both cost 3776 EUR.', 'Plan A or Plan B costs 3776 EUR in total.', 'Plan A und Plan B kosten je 3776 EUR.', 'The sum insured is 3776 EUR.']) expect(verdict(text, sum).verdict, text).toBe('replaced');
+  });
+
+  it('takes only a count of people or places, or "for 3", as the count', () => {
+    for (const text of ['Pour vous trois, cela fait 150 EUR.', 'Zu dritt zahlen Sie 150 EUR.', 'All three of you pay 150 EUR.', '3 × 50 EUR = 150 EUR.']) expect(verdict(text, three).verdict, text).toBe('calculated');
+    for (const text of ['The Evening tour has 3 stops and costs 150 EUR.', 'It visits three bars and costs 150 EUR.', 'The Evening tour costs 150 EUR, starting at 3 pm.']) expect(verdict(text, three).verdict, text).toBe('replaced');
+    for (const text of ['Everyone together pays 33.33 EUR.', 'Each plan costs 33.33 EUR.', 'The bill is not 33.33 EUR each.']) expect(verdict(text, split).verdict, text).not.toBe('calculated');
+  });
+
   it('wants a total called a total', () => {
     expect(verdict('Plan A and Plan B cost 3776 EUR together.', sum).verdict).toBe('calculated');
     expect(verdict('In total that is 3776 EUR.', sum).verdict).toBe('calculated');

@@ -174,6 +174,7 @@ export function createGate(options: GateOptions): Gate {
   let stopped = false;
   let round = 0;
   let carried: string | undefined;
+  let recent: string[] = [];
   let columns: Array<string | undefined> | undefined;
   let prepared: { source: readonly Fact[]; size: number; facts: Fact[]; reader: QuantityReader; subjects: Subjects; aspects: Aspects; nameFigures: Fact[]; urls: Set<string>; said: Quantity[] } | undefined;
 
@@ -277,6 +278,8 @@ export function createGate(options: GateOptions): Gate {
 
     if (/^\s*$/u.test(text) === false) {
       const names = [...new Set(mentions.filter((mention) => !mention.weak).map((mention) => mention.subject))];
+      // Up to a handful: a total stands right under what it adds up.
+      if (names.length > 0) recent = [...recent.filter((name) => !names.includes(name)), ...names].slice(-20);
       if (names.length === 1) carried = names[0];
       else if (names.length > 1) carried = undefined;
     }
@@ -306,7 +309,7 @@ export function createGate(options: GateOptions): Gate {
     if (own.verdict !== 'replaced' && own.verdict !== 'flagged') return own;
     const { matches } = matching(quantity, ready.facts.filter((fact) => fact.derived), ready.reader);
     if (matches.length === 0) return own;
-    const read = matches.map((match) => ({ match, relation: readRelation(text, start, start + quantity.text.length, mentions, match.fact.derived!, ready.subjects, carried) }));
+    const read = matches.map((match) => ({ match, relation: readRelation(text, start, start + quantity.text.length, mentions, match.fact.derived!, ready.subjects, carried, recent) }));
     const best = read.find((entry) => entry.relation === 'stated') ?? read.find((entry) => entry.relation === 'unclear');
     if (!best) return own.verdict === 'flagged' && read.every((entry) => entry.relation === 'missing') ? own : { verdict: 'replaced', reason: 'calculation' };
     const { fact, unit, period } = best.match;
@@ -444,11 +447,11 @@ export function createGate(options: GateOptions): Gate {
 
   /** Remembers where the reply stands; calling the result goes back there. */
   function mark(): () => void {
-    const before = { buffer, shown, stopped, round, carried, columns: columns && [...columns], ended, paused, holding, why: report.stopped };
+    const before = { buffer, shown, stopped, round, carried, recent, columns: columns && [...columns], ended, paused, holding, why: report.stopped };
     const sizes = [report.figures.length, report.blocked.length, report.removedLinks.length] as const;
     const tails = [secrets.mark(), secretsShown.mark()];
     return () => {
-      ({ buffer, shown, stopped, round, carried, columns, ended, paused, holding } = before);
+      ({ buffer, shown, stopped, round, carried, recent, columns, ended, paused, holding } = before);
       report.stopped = before.why;
       [report.figures.length, report.blocked.length, report.removedLinks.length] = sizes;
       for (const back of tails) back();

@@ -355,8 +355,10 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
         }
         if (!turn.toolCalls?.length) {
           // Some models start over in spite of what they were told.
-          if (seen.trim() && text.trimStart().startsWith(seen.trim())) text = text.trimStart().slice(seen.trim().length).trimStart();
-          why = problemWith(text, gate.tryInstead(text), draft, seen, pack.policy?.reader ?? quantities());
+          for (const shown of [reply.trim(), seen.trim()]) {
+            if (/[.!?:。]["”»)*]*$/u.test(shown) && text.trimStart().startsWith(shown)) text = text.trimStart().slice(shown.length).trimStart();
+          }
+          why = problemWith(text, gate.tryInstead(text), draft, reply, pack.policy?.reader ?? quantities());
           break;
         }
         asked.push({ role: 'assistant', content: turn.reply ?? '', toolCalls: turn.toolCalls, providerState: turn.providerState });

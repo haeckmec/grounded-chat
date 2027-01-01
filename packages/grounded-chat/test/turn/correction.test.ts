@@ -93,6 +93,13 @@ describe('self-correction', () => {
     expect((await again('Plan A costs 1676 EUR. Plan B costs 2100 EUR.')).result).toMatchObject({ reply: `Plan A costs 1676 EUR. Happy to help. Plan B costs ${MASK}.`, corrections: [{ why: 'repeated' }] });
   });
 
+  it('knows what the reader saw in an earlier round, and cuts nothing off a new sentence', async () => {
+    const llm = createDummy([{ text: 'Plan A costs 1676 EUR.', calls: [call('Plan B')] }, { text: 'Plan B costs 1700 EUR.' }, { text: 'Plan A costs 1676 EUR. Plan B costs 2100 EUR.' }]);
+    expect((await turn(llm)).result.reply).toBe('Plan A costs 1676 EUR. Plan B costs 2100 EUR.');
+    const heading = createDummy([{ text: 'Plan A\n\nPlan B costs 1700 EUR.' }, { text: 'Plan A is not it. Plan B costs 2100 EUR.' }]);
+    expect((await turn(heading)).result.reply).toContain('Plan A is not it.');
+  });
+
   it('keeps the gap after an earlier round, and the words of a pack that answers itself', async () => {
     const llm = createDummy([{ text: 'Let me check.', calls: [call('Plan B')] }, { text: 'Plan B costs 1700 EUR.' }, { text: 'Plan B costs 2100 EUR.' }]);
     expect((await turn(llm)).result.reply).toBe('Let me check. Plan B costs 2100 EUR.');
