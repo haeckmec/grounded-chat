@@ -43,6 +43,19 @@ describe('aspects', () => {
     expect(first('A serving has 40 ml syrup.', [...FACTS, { label: 'Serving', value: 40, unit: 'ml' }])).toMatchObject({ verdict: 'flagged', reason: 'aspect' });
   });
 
+  it('finds the name across the subject, in a list under its heading, and after it', () => {
+    for (const text of ['The syrup for the House punch is 60 ml.', '**House punch**\n- syrup: 60 ml', 'Add 60 ml of syrup to the House punch.']) expect(checkText(text, { facts: FACTS }).blocked, text).toHaveLength(1);
+    expect(checkText('Unlike the House punch, it takes 60 ml of syrup.', { facts: FACTS }).blocked).toEqual([]);
+    expect(first('The co-payment is 6 ml.', [amount('X', 'co payment', 5), amount('X', 'fee', 6)])).toMatchObject({ verdict: 'replaced', reason: 'aspect' });
+  });
+
+  it('stays fast with many names', () => {
+    const many = Array.from({ length: 2000 }, (_, index) => amount(`Item ${index}`, `part ${index}`, index + 1));
+    const start = performance.now();
+    expect(first('Item 7 takes 8 ml part 7.', many)?.verdict).toBe('grounded');
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+
   it('takes odd names as they come', () => {
     const facts = [amount('X', '', 5), amount('X', ['a(b', '.*'], 6), amount('X', 'n'.repeat(100), 7)];
     expect(first('That is 5 ml anything.', facts)?.verdict).toBe('grounded');

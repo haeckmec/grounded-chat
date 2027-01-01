@@ -74,6 +74,8 @@ export interface AffectedFigure {
   changes: FactChange[];
   /** For a changed calculation: what it would be now, when every part has exactly one value. */
   recalculated?: number | undefined;
+  /** Set when a difference now goes the other way: what was cheaper is dearer. */
+  reversed?: true | undefined;
 }
 
 /** Options of `findAffected`. */
@@ -112,7 +114,12 @@ export function findAffected(records: readonly AnswerRecord[], facts: readonly F
       const changes = checked.filter((change) => change !== undefined);
       if (changes.length === 0) return [];
       const values = figure.facts.map((fact, index) => (checked[index] ? (checked[index].now.length === 1 ? checked[index].now[0]! : undefined) : fact.value));
-      const whole = figure.calculation && values.every((value) => value !== undefined);
+      const whole = figure.calculation && values.every((value): value is number => value !== undefined) ? values : undefined;
+      const calculated = (from: readonly number[]) => compute(figure.calculation!.op, from, figure.calculation!.count, canonicalFact(figure.facts[0]! as Fact, reader).unit);
+      const result = whole && calculated(whole);
+      const reversed = figure.calculation?.op === 'difference' && whole !== undefined && whole[0]! < whole[1]!;
+      // Both prices went up by the same amount: the difference the reader was told still holds.
+      if (whole && !reversed && result === calculated(figure.facts.map((fact) => fact.value))) return [];
       return [
         {
           record,
@@ -120,7 +127,8 @@ export function findAffected(records: readonly AnswerRecord[], facts: readonly F
           status: changes.some((change) => change.now.length === 0) ? 'missing' : 'changed',
           certain: figure.calculation !== undefined || changes.length === figure.facts.length,
           changes,
-          ...(whole ? { recalculated: compute(figure.calculation!.op, values, figure.calculation!.count) } : {}),
+          ...(result === undefined ? {} : { recalculated: result }),
+          ...(reversed ? { reversed: true as const } : {}),
         },
       ];
     }),

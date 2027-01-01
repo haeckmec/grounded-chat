@@ -32,6 +32,11 @@ describe('findAffected', () => {
     expect(findAffected(all, before.map((fact) => ({ ...fact, unit: '€', label: fact.label.toUpperCase() })))).toEqual([]);
   });
 
+  it('says when a difference turned around, and stays quiet when it still holds', () => {
+    expect(findAffected([derived], change(before, 'Plan A', 2500))).toMatchObject([{ recalculated: 400, reversed: true }]);
+    expect(findAffected([derived], change(change(before, 'Plan A', 1776), 'Plan B', 2200))).toEqual([]);
+  });
+
   it('tells a fact that is gone only when the list is complete', () => {
     const without = before.filter((fact) => fact.subject !== 'Plan B');
     expect(findAffected([other], without)).toEqual([]);

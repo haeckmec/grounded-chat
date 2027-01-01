@@ -42,6 +42,9 @@ describe('calculate', () => {
     expect(error({ op: 'sum', figures: [{ value: 1676 }, { value: 1676 }] })).toMatch(/twice/);
     expect(error({ op: 'times', figures: [{ value: 9 }], count: 12 })).toMatch(/Neither the user nor a source/);
     expect(error({ op: 'times', figures: [{ value: 9 }], count: 12 }, { userMessages: ['What is it for 12 months?'] })).toMatch(/Neither the user/);
+    expect(error({ op: 'times', figures: [{ value: 50 }], count: 3 }, { userMessages: ['We come on 3 March'] })).toMatch(/Neither the user/);
+    expect(result({ op: 'divide', figures: [{ value: 0.02 }], count: 5 }, { facts: [{ label: 'Salt', value: 0.02, unit: 'kg' }], userMessages: ['We are 5'] }).value).toBe(0.004);
+    expect(error({ op: 'divide', figures: [{ value: 0.02 }], count: 5 }, { facts: [{ label: 'Fee', value: 0.02, unit: 'EUR' }], userMessages: ['We are 5'] })).toMatch(/too small/);
     expect(error({ op: 'divide', figures: [{ value: 50 }], count: 3 })).toMatch(/already per person/);
     expect(error({ op: 'times', figures: [{ value: 50 }], count: 1.5 })).toMatch(/whole count/);
     expect(error({ op: 'difference', figures: [{ value: 1676 }] })).toMatch(/exactly 2/);
@@ -88,6 +91,12 @@ describe('a calculated figure in a reply', () => {
     'Plan B ist um 424 EUR teurer als Plan A.',
     'Plan A coûte 424 EUR de moins que Plan B.',
     'Der Unterschied beträgt 424 EUR.',
+    'Moving up from Plan A to Plan B adds 424 EUR a year.',
+    "You'd pay an extra 424 EUR for Plan B compared with Plan A.",
+    'If you switch from Plan B to Plan A, you save 424 EUR.',
+    'Choosing Plan A over Plan B cuts your price by 424 EUR a year.',
+    'Mit Plan A sparst du gegenüber Plan B 424 EUR im Jahr.',
+    'Plan AはPlan Bより424ユーロ安くなります。',
   ])('passes a difference said rightly: %s', (text) => {
     expect(verdict(text, gap)).toMatchObject({ verdict: 'calculated' });
   });
@@ -102,6 +111,13 @@ describe('a calculated figure in a reply', () => {
     'Plan A costs less than 424 EUR.',
     'You pay 424 EUR a year.',
     'Plan B ist 424 EUR günstiger als Plan A.',
+    'Plan B costs 424 EUR plus VAT.',
+    'Plan B costs 424 EUR over the year.',
+    'Plan A saves you money and costs 424 EUR.',
+    'The difference between Plan A and Plan B is that both cost 424 EUR.',
+    'Plan A is not 424 EUR cheaper than Plan B.',
+    'If you switch from Plan A to Plan B, you save 424 EUR.',
+    "You'd pay 424 EUR more per year for Plan A than for Plan B.",
   ])('stops a difference said wrongly: %s', (text) => {
     expect(verdict(text, gap)).toMatchObject({ verdict: 'replaced', reason: 'calculation' });
   });
@@ -121,6 +137,10 @@ describe('a calculated figure in a reply', () => {
     expect(checkText('Plan A costs 3776 EUR, Plan B 2100 EUR.', { facts: [...ALL, sum] }).figures[0]).toMatchObject({ verdict: 'replaced' });
     expect(verdict('Plan A costs 3776 EUR in total.', sum).verdict).toBe('replaced');
     expect(verdict('Plan A and Plan B cost 3776 EUR each.', sum).verdict).toBe('replaced');
+    expect(verdict('Plan A is our best plan. In total it costs 3776 EUR a year.', sum).verdict).toBe('replaced');
+    expect(verdict('For Plan A, you pay 3776 EUR in total.', sum).verdict).toBe('replaced');
+    expect(verdict('The difference between Plan A and Plan B works out at 3776 EUR.', sum).verdict).toBe('replaced');
+    expect(verdict('If you add Plan A and Plan B together, you get 3776 EUR.', sum).verdict).toBe('calculated');
   });
 
   it('wants the count with a multiplied figure, and "each" with a divided one', () => {
@@ -130,6 +150,9 @@ describe('a calculated figure in a reply', () => {
     expect(verdict('The Evening tour costs 150 EUR per person.', three).verdict).toBe('replaced');
     expect(verdict('The Evening tour costs 150 EUR.', three).verdict).toBe('replaced');
     expect(verdict('The Evening tour costs 150 EUR for 3 months.', three).verdict).toBe('replaced');
+    expect(verdict('The Evening tour on 3 March costs 150 EUR.', three).verdict).toBe('replaced');
+    expect(verdict('The 3-course Evening tour costs 150 EUR.', three).verdict).toBe('replaced');
+    expect(verdict('The Evening tour is 50 EUR in total for the three of you.', three)).toMatchObject({ verdict: 'flagged', reason: 'period' });
     expect(verdict('That is 33.33 EUR each.', split).verdict).toBe('calculated');
     expect(verdict('That is 33.33 EUR per person.', split).verdict).toBe('calculated');
     expect(verdict('The bill is 33.33 EUR.', split).verdict).toBe('replaced');

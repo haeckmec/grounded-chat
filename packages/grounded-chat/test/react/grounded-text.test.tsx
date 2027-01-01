@@ -125,7 +125,7 @@ describe('a reply that is corrected', () => {
     expect(screen.getByRole('log').contains(screen.getByRole('status'))).toBe(false);
     finish();
     await waitFor(() => expect(screen.getByText('Done.')).toBeTruthy());
-    expect(screen.queryByText('Checking a figure…')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('Checking a figure…')).toBeNull());
   });
 });
 

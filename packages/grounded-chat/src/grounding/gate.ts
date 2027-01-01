@@ -3,9 +3,9 @@ import { canonicalFact, factsFromText, type Fact } from './fact.js';
 import { guardLinks, normalizeUrl, type LinkPolicy } from './links.js';
 import { quantities, type Quantity, type QuantityReader } from './quantities.js';
 import { createSecretCheck, type SecretPolicy } from './secrets.js';
-import { readRelation } from './relation.js';
+import { isCalledTotal, readRelation } from './relation.js';
 import { MAX_SEGMENT, nextCut } from './segments.js';
-import { createSubjects, type Mention, type Subjects } from './subjects.js';
+import { contrasts, createSubjects, type Mention, type Subjects } from './subjects.js';
 import { readingView } from './view.js';
 
 /**
@@ -68,7 +68,7 @@ export interface GatePolicy {
   /** Which addresses a reply may link to besides the sources of its facts; `off` leaves links alone. */
   links?: LinkPolicy | 'off' | undefined;
   secrets?: SecretPolicy | undefined;
-  /** A pack's own look at each checked piece, before it is shown. */
+  /** A pack's own look at each checked piece, before it is shown. It must depend on the piece alone: with `correct`, it also sees text that is then not shown. */
   checkSegment?: ((segment: GateSegment) => SegmentDecision) | undefined;
   /** What stands in for a figure no fact supports. */
   replacement?: string | undefined;
@@ -372,8 +372,10 @@ export function createGate(options: GateOptions): Gate {
 
     const rank = (match: Match) => (match.unit === 'same' ? 0 : match.unit === 'unstated' ? 1 : 8) + (match.period === 'same' ? 0 : match.period === 'unstated' ? 2 : 4) + (match.converted ? 1 : 0);
     matches.sort((a, b) => rank(a) - rank(b));
+    // "50 EUR in total" for three, when the source says 50 EUR per person.
+    const asTotal = (match: Match) => match.period === 'unstated' && (match.fact.per === 'person' || match.fact.per === 'child') && isCalledTotal(text, start, start + quantity.text.length);
     const settle = (match: Match, flag?: VerdictReason, named?: string): JudgedFigure => {
-      const reason = match.unit === 'unbacked' ? 'unit' : match.period === 'unbacked' || match.period === 'loose' ? 'period' : (flag ?? (noAspect ? 'aspect' : undefined));
+      const reason = match.unit === 'unbacked' ? 'unit' : match.period === 'unbacked' || match.period === 'loose' || asTotal(match) ? 'period' : (flag ?? (noAspect ? 'aspect' : undefined));
       const unstated: Array<'unit' | 'period' | 'subject'> = [];
       if (match.unit === 'unstated') unstated.push('unit');
       if (match.period === 'unstated') unstated.push('period');
@@ -395,6 +397,8 @@ export function createGate(options: GateOptions): Gate {
     const governed = column ? { subject: column, strong: true, others: [] as string[], alike: undefined, distant: false } : ready.subjects.governing(text, start, start + quantity.text.length, mentions);
     const owns = (subject: string) => matches.find((match) => match.fact.subject !== undefined && ready.subjects.idOf(match.fact.subject) === subject);
     const general = matches.find((match) => match.fact.subject === undefined);
+    // "Plan B, deductible 500": the name stands further off, but Plan B has a deductible and it is another.
+    const knows = (subject: string) => beside.length > 0 && !contrasts(text) && ready.facts.some((fact) => fact.subject !== undefined && ready.subjects.idOf(fact.subject) === subject && beside.includes(ready.aspects.idOf(fact)!));
     if (governed) {
       const own = owns(governed.subject);
       const alike = governed.alike;
@@ -405,24 +409,26 @@ export function createGate(options: GateOptions): Gate {
       const other = governed.others.map(owns).find(Boolean);
       if (other && alike && ready.subjects.ofFacts.has(alike) && !owns(alike)) return settle(other, 'subject', alike);
       if (other && !governed.strong && governed.distant) return settle(other);
-      // "Plan B, deductible 500": the name stands further off, but Plan B has a deductible and it is another.
-      const knows = beside.length > 0 && !governed.alike && ready.facts.some((fact) => fact.subject !== undefined && ready.subjects.idOf(fact.subject) === governed.subject && beside.includes(ready.aspects.idOf(fact)!));
-      if (knows && !other && governed.distant && policy.subjects !== 'flag') return { verdict: 'replaced', reason: 'subject', named: governed.subject };
+      if (knows(governed.subject) && !other && !governed.alike && policy.subjects !== 'flag') return { verdict: 'replaced', reason: 'subject', named: governed.subject };
       if (governed.strong && !other && policy.subjects !== 'flag') return { verdict: 'replaced', reason: 'subject', named: governed.subject };
       return settle(other ?? matches[0]!, 'subject', governed.subject);
     }
     if (carried !== undefined) {
       const own = owns(carried) ?? general;
+      if (!own && knows(carried) && policy.subjects !== 'flag') return { verdict: 'replaced', reason: 'subject', named: carried };
       return own ? settle(own) : settle(matches[0]!, 'subject', carried);
     }
     return settle(general ?? matches[0]!);
   }
 
+  /** The text with the gap to what stands before it, which the held text may carry. */
+  const inPlace = (text: string) => (/^\s/u.test(text) || text === buffer ? text : `${/^\s*/u.exec(buffer)![0]}${text}`);
+
   /** What `text` gives from here on; the gate itself stays where it is. */
   function look(text: string): CheckedText {
     const [figures, blocked, links, from] = [report.figures.length, report.blocked.length, report.removedLinks.length, shown.length];
     const back = mark();
-    buffer = text;
+    buffer = inPlace(text);
     ended = true;
     const out = release().map((segment) => segment.text).join('');
     const checked: CheckedText = {
@@ -500,7 +506,7 @@ export function createGate(options: GateOptions): Gate {
     tryInstead: look,
     release,
     replace(text) {
-      buffer = text;
+      buffer = inPlace(text);
       ended = true;
       round = 1;
       return release();

@@ -27,8 +27,8 @@ const unit = (family: UnitFamily, kind: string, id: string, factor: number | und
 
 /** Every unit the reader knows without configuration. */
 export const UNITS: readonly UnitDefinition[] = [
-  money('EUR', ['euros', 'euro'], ['€']),
-  money('USD', ['dollars', 'dollar', 'bucks', 'us dollars', 'us-dollar'], ['us$', '$']),
+  money('EUR', ['euros', 'euro', 'ユーロ'], ['€']),
+  money('USD', ['dollars', 'dollar', 'bucks', 'us dollars', 'us-dollar', 'ドル'], ['us$', '$']),
   money('GBP', ['pounds sterling', 'pounds', 'pound', 'quid'], ['£']),
   money('CHF', ['swiss francs', 'swiss franc', 'francs suisses', 'franc suisse', 'schweizer franken', 'franken', 'francs', 'franc', 'fr.', 'sfr']),
   money('JPY', ['yen', '円'], ['¥']),

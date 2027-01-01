@@ -34,6 +34,8 @@ export interface Subjects {
 
 // A word that sets the named thing against the figure's own: "unlike Plan A, it costs ...".
 const CONTRAST = /(?<![\p{L}])(?:unlike|than|against|gegen|contre|versus|vs|compared|comparison|instead|rather|not|isn't|doesn't|never|except|excluding|without|contrary|whereas|while|upgrade|upgrading|everything in|cheaper|dearer|pricier|replaces?|replacing|contrairement|plutôt|sans|pas|comparé|comparée|comparaison|tandis|anders|statt|anstelle|nicht|kein|keine|ohne|gegenüber|verglichen|vergleich|gegensatz|während|günstiger|teurer|als)(?![\p{L}])/iu;
+/** Whether a text sets one thing against another, so that a name in it may not be what a figure belongs to. */
+export const contrasts = (text: string): boolean => CONTRAST.test(text);
 const CLAUSE_END = /[;—–()\n]|,(?!\d)|[.!?](?=\s)|\s(?:but|whereas|while|mais|tandis que|aber|während)\s/giu;
 const BOUND_TO = /^\s*(?:each\s|a\s(?:month|year|day)\s)?(?:for|on|with|of|in|pour|avec|de|für|bei|mit)\s(?:the\s|an?\s|une?\s|le\s|la\s|l'|d[eia][nsemr]\s|die\s|ein\p{L}{0,2}\s)?$/iu;
 

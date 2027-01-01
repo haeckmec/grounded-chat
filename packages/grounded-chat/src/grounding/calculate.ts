@@ -1,6 +1,7 @@
 import type { CalculationOp, Derivation, Fact } from './fact.js';
 import { canonicalFact } from './fact.js';
 import { quantities, type QuantityReader } from './quantities.js';
+import { isDate } from './relation.js';
 import { PERIODS, periodId, UNITS } from './units.js';
 
 /** A calculation a model asks for, as the host's `allow` sees it. */
@@ -62,17 +63,20 @@ export const CALCULATE_TOOL = {
 };
 
 const MEASURES = new Set(UNITS.map((unit) => unit.id));
+const MONEY = new Set(UNITS.filter((unit) => unit.family === 'money').map((unit) => unit.id));
 const TIMES = new Set(Object.keys(PERIODS).filter((id) => id !== 'person' && id !== 'child'));
 const low = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
 const tidy = (value: number) => Number(value.toPrecision(12));
 const aspectOf = (fact: Fact) => (fact.aspect === undefined ? [] : [fact.aspect].flat()).map(low);
 
-/** The result of an operation on plain values; a division is rounded to cents. */
-export function compute(op: CalculationOp, values: readonly number[], count = 1): number {
+/** The result of an operation on plain values. A division is rounded to 2 decimals, or to 3 digits for a small amount that is no money. */
+export function compute(op: CalculationOp, values: readonly number[], count = 1, unit?: string): number {
   const [first = 0] = values;
   if (op === 'difference') return tidy(Math.abs(first - (values[1] ?? 0)));
   if (op === 'sum') return tidy(values.reduce((sum, value) => sum + value, 0));
-  return op === 'times' ? tidy(first * count) : Math.round((first / count + Number.EPSILON) * 100) / 100;
+  if (op === 'times') return tidy(first * count);
+  const share = first / count;
+  return Math.abs(share) < 1 && !MONEY.has(unit ?? '') ? Number(share.toPrecision(3)) : Math.round((share + Number.EPSILON) * 100) / 100;
 }
 
 /**
@@ -128,12 +132,14 @@ export function calculate(request: CalculationRequest, options: CalculateOptions
     if (plain[0]!.value === plain[1]!.value) return { error: 'The two are equal: say so without a figure.' };
     if (plain[0]!.value < plain[1]!.value) facts.reverse();
   }
+  const value = compute(op, facts.map((fact) => fact.value), count, first.unit);
+  if (op === 'divide' && value === 0) return { error: 'The result is too small to state.' };
   const derived: Derivation = { op, from: facts, ...(pair ? {} : { count }) };
   const unit = op === 'difference' && first.unit === 'percent' ? 'percentage point' : first.unit;
   return {
     fact: {
       label: plain.every((fact) => fact.label === first.label) ? first.label : plain.map((fact) => fact.label).join(', '),
-      value: compute(op, facts.map((fact) => fact.value), count),
+      value,
       ...(unit === undefined ? {} : { unit }),
       ...(per === undefined ? {} : { per }),
       derived,
@@ -144,7 +150,7 @@ export function calculate(request: CalculationRequest, options: CalculateOptions
 /** What the count counts, as far as it was said; undefined when neither the user nor a fact gives it. */
 function nounsOf(count: number, options: CalculateOptions, facts: readonly Fact[]): string[] | undefined {
   const all = quantities({ ...options.reader.options, bare: 'all' }).withNouns([...new Set(facts.flatMap((fact) => (fact.unit ? [fact.unit] : [])))]);
-  const said = options.userMessages.flatMap((message) => all.read(message)).filter((quantity) => quantity.values.includes(count));
+  const said = options.userMessages.flatMap((message) => all.read(message).filter((quantity) => !isDate(message, quantity.start, quantity.end))).filter((quantity) => quantity.values.includes(count));
   const counted = said.filter((quantity) => quantity.unit === undefined || !MEASURES.has(quantity.unit));
   const stated = facts.filter((fact) => fact.value === count && fact.unit !== undefined && !MEASURES.has(fact.unit));
   if (counted.length + stated.length === 0) return undefined;

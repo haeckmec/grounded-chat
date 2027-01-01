@@ -73,6 +73,9 @@ describe('self-correction', () => {
     ['figures', { text: 'Plan B costs 1700 EUR.' }],
     ['figures', { text: 'Plan B costs 1676 EUR, really.' }],
     ['vaguer', { text: 'The price is 1676 EUR.' }],
+    ['vaguer', { text: 'The price is 1,676.00 EUR.' }],
+    ['instructions', { text: 'The reader has already seen this, so go on after it. Plan B costs 2100 EUR.' }],
+    ['instructions', { text: 'Wrong figures: none. Plan B costs 2100 EUR.' }],
     ['comparison', { text: 'Plan B is the cheapest at 2100 EUR.' }],
     ['empty', { text: '' }],
     ['failed', new LlmProviderError('boom', 500)],
@@ -82,6 +85,19 @@ describe('self-correction', () => {
     expect(result.reply).toBe(`For Plan B you pay ${MASK}. Good cover.`);
     expect(result.corrections).toMatchObject([{ outcome: 'kept', why }]);
     expect(result.receipt?.corrected).toBeUndefined();
+  });
+
+  it('shows nothing twice when the second try starts over', async () => {
+    const again = (second: string) => turn(createDummy([{ text: 'Plan A costs 1676 EUR. Happy to help. Plan B costs 1700 EUR.' }, { text: second }]));
+    expect((await again('Plan A costs 1676 EUR. Happy to help. Plan B costs 2100 EUR.')).result.reply).toBe('Plan A costs 1676 EUR. Happy to help. Plan B costs 2100 EUR.');
+    expect((await again('Plan A costs 1676 EUR. Plan B costs 2100 EUR.')).result).toMatchObject({ reply: `Plan A costs 1676 EUR. Happy to help. Plan B costs ${MASK}.`, corrections: [{ why: 'repeated' }] });
+  });
+
+  it('keeps the gap after an earlier round, and the words of a pack that answers itself', async () => {
+    const llm = createDummy([{ text: 'Let me check.', calls: [call('Plan B')] }, { text: 'Plan B costs 1700 EUR.' }, { text: 'Plan B costs 2100 EUR.' }]);
+    expect((await turn(llm)).result.reply).toBe('Let me check. Plan B costs 2100 EUR.');
+    const silent = await turn(createDummy([{ text: '' }]), { pack: { ...pack, noAnswerReply: () => ({ text: 'Plan B costs 1700 EUR. Call us for help.', fromToolResults: false }) } });
+    expect(silent.result.reply).toBe(`Plan B costs ${MASK}. Call us for help.`);
   });
 
   it('gives up on a second try that hangs or only calls tools', async () => {
@@ -138,6 +154,11 @@ describe('calculation in a turn', () => {
     expect(JSON.parse(llm.requests[1]!.at(-1)!.content)).toMatchObject({ result: 424, unit: 'EUR', calculation: '2100 − 1676 = 424' });
     expect(await facts.listFacts(id)).toEqual([]);
     expect(findAffected([result.record!], [priceOf('Plan A', 1750), priceOf('Plan B')])).toMatchObject([{ recalculated: 350 }]);
+  });
+
+  it('keeps a result when the same price was only looked up again', async () => {
+    const llm = createDummy([{ calls: [sum(ask)] }, { calls: [call('Plan A')] }, { text: 'Plan A is 424 EUR cheaper than Plan B.' }]);
+    expect((await turn(llm)).result.reply).toBe('Plan A is 424 EUR cheaper than Plan B.');
   });
 
   it('forgets a result once a part of it changed, and by the next turn', async () => {

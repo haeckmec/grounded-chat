@@ -198,7 +198,7 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
 
   /** After every change of the facts: a result whose parts are no longer true goes with them. */
   function restate() {
-    calculated = calculated.filter((fact) => fact.derived!.from.every((part) => facts.includes(part)));
+    calculated = calculated.filter((fact) => fact.derived!.from.every((part) => facts.some((fact) => sameFact(fact, part))));
     stated = calculated.length > 0 ? [...facts, ...calculated] : facts;
   }
 
@@ -338,6 +338,7 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
         let turn: LlmTurn = {};
         let characters = 0;
         let counted = false;
+        let received = false;
         // Words before a tool call ("Let me check that") are no part of the new text.
         text = '';
         try {
@@ -345,13 +346,17 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
             if (event.type === 'done') turn = event.turn;
             else text += event.text;
             if (event.type === 'done') counted = event.turn.tokensUsed !== undefined;
+            received = true;
             characters = text.length;
           }
         } finally {
-          tokensUsed += counted ? turn.tokensUsed! : Math.ceil((characters + asked.reduce((sum, message) => sum + message.content.length, 0)) / 4);
+          // A call the provider refused cost nothing; one that was cut off did.
+          if (received || limit.signal.aborted) tokensUsed += counted ? turn.tokensUsed! : Math.ceil((characters + asked.reduce((sum, message) => sum + message.content.length, 0)) / 4);
         }
         if (!turn.toolCalls?.length) {
-          why = problemWith(text, gate.tryInstead(text), draft);
+          // Some models start over in spite of what they were told.
+          if (seen.trim() && text.trimStart().startsWith(seen.trim())) text = text.trimStart().slice(seen.trim().length).trimStart();
+          why = problemWith(text, gate.tryInstead(text), draft, seen, pack.policy?.reader ?? quantities());
           break;
         }
         asked.push({ role: 'assistant', content: turn.reply ?? '', toolCalls: turn.toolCalls, providerState: turn.providerState });
@@ -407,6 +412,8 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
 
     // A turn that said nothing of its own must not let "Let me check that" stand as the whole answer.
     if (!answered) {
+      // The pack's own words are checked, but there is no model to write them again.
+      show(gate.release());
       const own = pack.noAnswerReply?.({ facts, snapshotsThisTurn });
       show([...gate.push(own?.text ?? strings.fallback), ...gate.end()]);
       narratedLocally = own?.fromToolResults ?? false;
@@ -451,6 +458,7 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
   };
 }
 
+const sameFact = (a: Fact, b: Fact) => a === b || (a.value === b.value && a.unit === b.unit && a.per === b.per && a.subject === b.subject && a.label === b.label && String(a.aspect) === String(b.aspect));
 const callId = (call: ToolCall) => `${call.name}\n${JSON.stringify(call.arguments)}`;
 
 /** The same events, ending at once when the reader leaves, even if the model call ignores its signal. */
