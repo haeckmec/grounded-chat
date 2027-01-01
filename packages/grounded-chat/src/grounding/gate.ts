@@ -105,6 +105,8 @@ export const DEFAULT_GATE_REPLACEMENT = "a figure I can't confirm";
 /** The default text for a reply that was stopped. */
 export const DEFAULT_WITHHELD = "I can't share that.";
 
+let defaultReader: QuantityReader | undefined;
+
 /**
  * The gate between a model and a reader. It reads plain prose as it arrives, holds back one sentence
  * at a time, and lets a figure through only when a fact supports its value, its unit, its period and
@@ -113,7 +115,7 @@ export const DEFAULT_WITHHELD = "I can't share that.";
  */
 export function createGate(options: GateOptions): Gate {
   const policy = options.policy ?? {};
-  const base = policy.reader ?? quantities();
+  const base = policy.reader ?? (defaultReader ??= quantities());
   const replacement = policy.replacement ?? DEFAULT_GATE_REPLACEMENT;
   const maxReply = policy.maxReplyChars ?? 12_000;
   const secrets = createSecretCheck(policy.secrets);

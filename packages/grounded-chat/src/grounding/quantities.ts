@@ -50,6 +50,7 @@ export interface QuantityReader {
 // The micro sign and the Greek letter look the same and are two characters; one form for both.
 // Japanese and Chinese set no space around a figure: "ジン45mlを". Their letters end a unit, and a number after one is no code.
 const CJK = String.raw`\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー`;
+const CJK_AHEAD = new RegExp(`[${CJK}]$`, 'u');
 const WORD_ENDS = `(?!(?![${CJK}])[\\p{L}\\d²³])`;
 const keyOf = (word: string) => word.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s');
@@ -234,7 +235,7 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
     const ahead = text.slice(Math.max(0, token.start - 2), token.start);
     if (/(?<!\d|[\p{L}])\dx$/iu.test(text.slice(Math.max(0, token.start - 3), token.start))) return !token.unit;
     const family = token.unit ? byId.get(token.unit)?.family : undefined;
-    if (new RegExp(`[${CJK}]$`, 'u').test(ahead)) return false;
+    if (CJK_AHEAD.test(ahead)) return false;
     if (/\p{L}$/u.test(ahead)) return family !== 'money' && family !== 'percent';
     if (/\d[-/]$/u.test(ahead) && previous?.end === token.start - 1) return false;
     return /[\p{L}\d][-./]$|\d:$|[_#]$/u.test(ahead) && !token.unit;
@@ -322,6 +323,7 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
     return true;
   }
 
+  const extended = new Map<string, QuantityReader>();
   const reader: QuantityReader = {
     options,
     read,
@@ -329,8 +331,14 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
     withNouns(more) {
       const extra = more.filter((noun) => !byWord.has(keyOf(noun)));
       if (extra.length === 0) return reader;
+      // Building a reader compiles its patterns, about a millisecond; a server asks for the same few on every turn.
+      const key = extra.map(keyOf).join('\n');
+      const known = extended.get(key);
+      if (known) return known;
       const added = Object.fromEntries(extra.map((noun) => [noun, pluralsOf(noun)]));
-      return quantities({ ...options, nouns: { ...options.nouns, ...added } });
+      const made = quantities({ ...options, nouns: { ...options.nouns, ...added } });
+      if (extended.size < 50) extended.set(key, made);
+      return made;
     },
     compare(value, unit, factValue, factUnit) {
       const from = byId.get(unit);

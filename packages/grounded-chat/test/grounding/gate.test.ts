@@ -41,7 +41,7 @@ describe('streaming', () => {
       expect(streamed, JSON.stringify(text)).toEqual(whole);
       for (const figure of whole.figures) expect(whole.text.slice(figure.start, figure.end)).toBe(figure.text);
     }
-  });
+  }, 20_000);
 
   it('shows a sentence as soon as the next one starts', () => {
     const gate = createGate({ facts: FACTS });

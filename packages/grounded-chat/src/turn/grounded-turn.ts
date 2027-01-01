@@ -21,8 +21,8 @@ export interface GroundedToolOutcome<S = unknown> {
 /** What a grounded tool sees of the turn it runs in. */
 export interface GroundedToolContext<S = unknown> {
   sessionId: string;
-  /** Everything the user wrote in this session, this turn's message last. */
-  userMessages: readonly string[];
+  /** Everything the user wrote in this session, this turn's message last. Mutable like `ToolContext`'s, so a `TurnPack`'s tools can be called with this context. */
+  userMessages: string[];
   /** The session's facts so far, this turn's included. */
   facts: readonly Fact[];
   snapshotsThisTurn: ReadonlyArray<TurnSnapshot<S>>;
