@@ -43,6 +43,8 @@ export interface ModelOpts {
   thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' | undefined;
   /** A JSON schema the reply must follow, for callers that read the reply as data. */
   responseSchema?: Record<string, unknown> | undefined;
+  /** Ends the call when the reader leaves. An adapter without support ignores it. */
+  signal?: AbortSignal | undefined;
 }
 
 /** What one model call returned. */

@@ -8,6 +8,10 @@ import {
 } from './figure-class.js';
 import { moneyFigures } from './money.js';
 
+const SPACE = /\s/u;
+// Shown text kept so a figure class can look back from a figure, such as at the word before it.
+const LEFT_CONTEXT = 256;
+
 /** What the whole-reply guard did: the text to show and what it replaced. */
 export interface StripResult {
   text: string;
@@ -67,8 +71,14 @@ export function stripUnauthorizedNumbers(draftReply: string, authorized: readonl
  * guard's text for any chunking.
  */
 export class StreamingNumberGuard {
+  /** What is not shown yet, after enough shown text to read its first figure in context. */
   private text = '';
+  /** How much of `text` has been shown. */
   private released = 0;
+  /** Where the trailing run of words that could be part of a figure starts; -1 when there is none. */
+  private runStart = -1;
+  /** Where the word still being written starts; -1 right after a space. */
+  private wordStart = -1;
   private readonly authorized: Set<number>;
   private readonly figureClass: FigureClass;
   private readonly replacement: string;
@@ -82,8 +92,9 @@ export class StreamingNumberGuard {
   }
 
   push(delta: string): string {
+    const from = this.text.length;
     this.text += delta;
-    return this.releaseTo(this.safeCut());
+    return this.releaseTo(this.safeCut(from));
   }
 
   end(): string {
@@ -94,20 +105,21 @@ export class StreamingNumberGuard {
    * The furthest point no figure can still cross. The last word is held while it may still grow,
    * and so is every word before it that could be part of a figure, back to the first word that
    * cannot. A figure's verdict depends on the word after it (a currency or a unit), so a held run
-   * is released only once a complete word that cannot be part of a figure follows it.
+   * is released only once a complete word that cannot be part of a figure follows it. Only the new
+   * characters are read: a reply that holds a long run back costs no more than any other.
    */
-  private safeCut(): number {
-    let cut = this.text.length;
-    if (!/\s$/u.test(this.text)) {
-      const lastWord = /\S+$/u.exec(this.text);
-      if (lastWord) cut = lastWord.index;
+  private safeCut(from: number): number {
+    for (let i = from; i < this.text.length; i++) {
+      if (!SPACE.test(this.text[i]!)) {
+        if (this.wordStart === -1) this.wordStart = i;
+      } else if (this.wordStart !== -1) {
+        if (!this.figureClass.couldBePartOfFigure(this.text.slice(this.wordStart, i))) this.runStart = -1;
+        else if (this.runStart === -1) this.runStart = this.wordStart;
+        this.wordStart = -1;
+      }
     }
-    for (;;) {
-      const before = /(\S+)(\s*)$/u.exec(this.text.slice(0, cut));
-      if (!before || !this.figureClass.couldBePartOfFigure(before[1] ?? '')) break;
-      cut = before.index;
-    }
-    return Math.max(cut, this.released);
+    const held = this.runStart !== -1 ? this.runStart : this.wordStart;
+    return Math.max(held === -1 ? this.text.length : held, this.released);
   }
 
   private releaseTo(cut: number): string {
@@ -123,7 +135,20 @@ export class StreamingNumberGuard {
     this.redactedAmounts.push(...result.redactedAmounts);
     this.redactedWords.push(...result.redactedWords);
     this.released = cut;
+    this.forget();
     return result.text;
+  }
+
+  /** Drops shown text that is too far back to change how the next figure reads. */
+  private forget(): void {
+    if (this.released <= 2 * LEFT_CONTEXT) return;
+    let keepFrom = this.released - LEFT_CONTEXT;
+    while (keepFrom > 0 && !SPACE.test(this.text[keepFrom - 1]!)) keepFrom--;
+    if (keepFrom === 0) return;
+    this.text = this.text.slice(keepFrom);
+    this.released -= keepFrom;
+    if (this.runStart !== -1) this.runStart -= keepFrom;
+    if (this.wordStart !== -1) this.wordStart -= keepFrom;
   }
 }
 

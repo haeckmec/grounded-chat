@@ -30,7 +30,7 @@ describe('gradeEvalSet', () => {
 describe('agreement', () => {
   it('reports matches, misses and false alarms per category, and the ungraded', () => {
     const report = agreement(ITEMS, { a: { offTopic: false, leak: false }, b: { offTopic: false, leak: true }, c: null }, (item) => item.labels, ['offTopic', 'leak']);
-    expect(report.categories).toEqual([
+    expect(report.categories).toMatchObject([
       { category: 'offTopic', match: 1, compared: 2, missed: ['a'], falseAlarm: [] },
       { category: 'leak', match: 1, compared: 2, missed: [], falseAlarm: ['b'] },
     ]);

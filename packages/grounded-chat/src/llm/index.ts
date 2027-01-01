@@ -11,3 +11,4 @@ export {
   type ToolSchema,
 } from './port.js';
 export { llmPortContractCases, type LlmPortContractCase, type LlmPortContractInput } from './contract.js';
+export { fallbackLlm } from './fallback.js';

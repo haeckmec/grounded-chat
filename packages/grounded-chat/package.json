@@ -1,6 +1,6 @@
 {
   "name": "@haeckmec/grounded-chat",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Grounded chat SDK: an LLM chat that only states figures and facts the host app's own tools returned.",
   "license": "UNLICENSED",
   "type": "module",
@@ -94,6 +94,7 @@
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.0",
     "jsdom": "^26.1.0",
+    "marked": "18.4.5",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "tsup": "^8.5.1",

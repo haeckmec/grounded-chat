@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEve
 import { googleFontsHref } from '../client/fonts.js';
 import type { QuickReply } from '../intake/plan.js';
 import { DEFAULT_WIDGET_CLASSES, type WidgetClassNames } from './class-names.js';
+import { GroundedText, type GroundedTextStrings } from './grounded-text.js';
 import { DEFAULT_WIDGET_STRINGS, type WidgetStrings } from './strings.js';
 import { Toast } from './toast.js';
 import { useGroundedChat, type ChatMessageView, type CustomMessageView } from './use-grounded-chat.js';
@@ -35,6 +36,8 @@ export interface ChatWidgetProps<L extends string = string> {
   initialLanguage?: L | undefined;
   /** Interface text per language; missing keys fall back to the English defaults. */
   strings?: Partial<Record<L, Partial<WidgetStrings>>>;
+  /** Texts of the receipt under a grounded reply, per language; English when absent. */
+  groundedTextStrings?: Partial<Record<L, GroundedTextStrings>> | undefined;
   /** A welcome the conversation opens with, per language. */
   welcomeMessage?: Partial<Record<L, string>> | undefined;
   /** Starter questions shown before the first message, per language. */
@@ -159,7 +162,7 @@ export function ChatWidget<L extends string>(props: ChatWidgetProps<L>) {
   }
 
   function handleInputKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       send(input);
     }
@@ -212,7 +215,7 @@ export function ChatWidget<L extends string>(props: ChatWidgetProps<L>) {
         </div>
       </header>
 
-      <div ref={scrollContainerRef} className={classes.messages}>
+      <div ref={scrollContainerRef} className={classes.messages} role="log" aria-busy={chat.loading}>
         {chat.messages.map((message, index) => {
           if (message.type === 'custom') {
             const render = props.renderers?.[message.name];
@@ -235,14 +238,14 @@ export function ChatWidget<L extends string>(props: ChatWidgetProps<L>) {
           return (
             <div key={index} className={isUser ? classes.rowUser : classes.rowAssistant}>
               <span className={join(classes.bubble, isUser ? classes.bubbleUser : classes.bubbleAssistant)} style={isUser ? accentStyle : undefined}>
-                {message.content}
+                {message.figures ? <GroundedText text={message.content} figures={message.figures} strings={props.groundedTextStrings?.[language]} /> : message.content}
               </span>
             </div>
           );
         })}
 
         {chat.loading && !chat.streaming && <p className={classes.typing}>{t.typing}</p>}
-        {chat.error && <p className={classes.error}>{chat.error}</p>}
+        {chat.error && <p className={classes.error} role="alert">{chat.error}</p>}
       </div>
 
       {!hasUserMessage && (
@@ -283,6 +286,7 @@ export function ChatWidget<L extends string>(props: ChatWidgetProps<L>) {
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={handleInputKeyDown}
           placeholder={t.placeholder}
+          aria-label={t.placeholder}
           className={classes.input}
         />
         <button type="submit" disabled={chat.loading || input.trim().length === 0} className={classes.sendButton} style={accentStyle}>

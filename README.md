@@ -2,7 +2,17 @@
 
 <p align="center"><a href="packages/grounded-chat/CHANGELOG.md"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/badges-dark.svg"><img src=".github/readme/badges-light.svg" alt="Before 1.0, pin an exact version. TypeScript, ESM. React 19 optional."></picture></a></p>
 
-**`@haeckmec/grounded-chat` is the TypeScript SDK I use to build chats that answer from an app's own data.** The model writes the sentences and the app's tools return the facts. If the model writes a price or a measure that no tool returned, a guard replaces it before the reader sees it. A judge can then grade the replies, and the eval helpers check its verdicts against a labelled set.
+**`@haeckmec/grounded-chat` is the TypeScript SDK I use to build chats that answer from an app's own data.** The model writes the sentences and the app's tools return the facts. Every figure is checked before the reader sees it, and every reply comes with a receipt.
+
+The mistake it's built for is the right number in the wrong place:
+
+| | |
+|---|---|
+| **The facts** | Plan A: 1676 EUR a year. Plan B: 2100 EUR a year. |
+| **The model writes** | Plan A costs 1676 EUR a year. For Plan B you pay 1676 EUR. |
+| **The reader sees** | Plan A costs 1676 EUR a year. For Plan B you pay a figure I can't confirm. |
+
+A tool did return 1676, so a check on bare numbers passes it. Up to version 0.1.1, mine did too. Since 0.2, a grounded turn compares value, unit, period and subject.
 
 **The API is not stable until 1.0**, so please pin an exact version. The [changelog](packages/grounded-chat/CHANGELOG.md) lists what changed in each release and says when a change is breaking.
 
@@ -10,16 +20,31 @@
 
 <picture><source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset=".github/readme/turn-path-phone-dark.svg"><source media="(max-width: 640px)" srcset=".github/readme/turn-path-phone-light.svg"><source media="(prefers-color-scheme: dark)" srcset=".github/readme/turn-path-dark.svg"><img src=".github/readme/turn-path-light.svg" alt="One turn: a user asks, and the message cap and token budget are checked first. The model, Gemini or any model behind your own adapter, calls your tools, which return facts and the figures a reply may state. The figure guard replaces a figure no tool returned, and the reply is stored exactly as the reader saw it." width="100%"></picture>
 
-The model can call tools for several rounds (6 by default) before it answers. Once a tool has returned a figure, the chat can repeat it for the rest of the session. The loop lives in [`run-turn.ts`](packages/grounded-chat/src/turn/run-turn.ts), the guard in [`guard.ts`](packages/grounded-chat/src/figures/guard.ts).
-
-- **You bring a pack.** A pack holds your tools, the system prompt, the kind of figure to guard and the text that replaces one. The engine stays the same from one pack to the next.
-- **The guard checks the figures.** While a reply streams, the guard holds back any word that could still turn into a figure and releases it once it's checked.
+- **Your tools return facts.** A fact is a value with its unit, its period, what it's about and where it comes from.
+- **The gate checks the reply.** It holds back one sentence at a time. A figure no fact supports is replaced, and one the sentence puts unclearly is shown and marked. The gate also removes links your facts don't carry and ends a reply that copies its instructions.
+- **The receipt shows what each figure rests on.** The chat widget can display it, and you can sign it, so a customer's copy can be checked later.
 - **The judge grades the wording.** It marks unsupported claims, off-topic answers and leaked instructions, and you can add your own verdicts. A reply it couldn't grade doesn't count as a pass.
 
-### What the guard misses
+The gate lives in [`gate.ts`](packages/grounded-chat/src/grounding/gate.ts), the loop in [`grounded-turn.ts`](packages/grounded-chat/src/turn/grounded-turn.ts). No model takes part in the check, so it costs nothing and gives the same answer every time.
 
-- **Other kinds of figures.** Each pack guards one kind. Money is the default, `measureFigures` covers volumes, dashes, parts and percent strength, and you can write your own. The money guard lets ages, years, percentages and counts below 100 through, because replies often need them.
-- **A right number in a wrong sentence.** The guard knows that a tool returned the value, but it can't tell if the sentence around it is true. For that you need the judge.
+### How well it works
+
+On 120 sentences the gate had never seen, half of them wrong:
+
+| | 0.1.1 | 0.2 |
+|---|---|---|
+| Wrong sentences the reader sees unmarked, of 60 | 38 | **2** |
+| True sentences that lose a figure, of 60 | 16 | **8** |
+
+Of the 58 wrong ones it caught, 0.2 replaced 44 and marked 14. The sentences are scripted, no live model wrote them. [How it was measured](docs/measurements.md) has all 3 sets, the misses and the spoiled sentences.
+
+### What it misses
+
+- **Claims without a figure**, such as "the cheapest on the market". That's the judge's job.
+- **Two figures of the same thing swapped**, such as the coffee dose and the yield of one recipe.
+- **Small counts** under 100 when the facts don't name what is counted.
+
+[The architecture page](docs/architecture.md#what-it-does-not-catch) has the full list.
 
 ## Try it without a key
 
@@ -33,7 +58,7 @@ npx turbo run build --filter=@haeckmec/grounded-chat
 npm run conversation -w grounded-kb-example
 ```
 
-This prints the whole conversation, including the 2 turns pictured above, and exits with an error if a reply doesn't match.
+This prints the whole conversation, including the 2 turns pictured above, and exits with an error if a reply doesn't match. To see the wrong-place mistake pass the old check and fail the new one, run `npm run wrong-blend -w grounded-kb-example`.
 
 ## Install
 
@@ -55,35 +80,38 @@ ESM, with a `default` export condition so CommonJS callers can `require` it on N
 ## Write a pack
 
 ```ts
-import { InMemoryChatStore, measureFigures, runTurn, type TurnPack } from '@haeckmec/grounded-chat';
+import { InMemoryChatStore, InMemoryFactStore, runGroundedTurn, type GroundedPack } from '@haeckmec/grounded-chat';
 import { GeminiLlmAdapter } from '@haeckmec/grounded-chat/adapters/gemini';
 
-const pack: TurnPack = {
+const pack: GroundedPack = {
   tools: [{
-    name: 'lookup',
-    description: 'Look up a recipe by name.',
-    parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+    name: 'price',
+    description: 'The yearly price of a plan.',
+    parameters: { type: 'object', properties: { plan: { type: 'string' } }, required: ['plan'] },
   }],
-  systemPrompt: () => 'Answer from the lookup tool only. State a measure only as the tool returned it.',
-  figureClass: measureFigures,
-  replacement: "a measure I can't confirm",
+  systemPrompt: () => 'Answer from the price tool only.',
   executeTool: async (call) => {
-    const recipe = await findRecipe(String(call.arguments.name)); // your data
-    if (!recipe) return { payload: { reason: 'Not found.' } };
-    return { payload: recipe, authorizedFigures: recipe.amounts }; // the only figures a reply may state
+    const plan = await findPlan(String(call.arguments.plan)); // your data
+    if (!plan) return { payload: { reason: 'Not found.' } };
+    return {
+      payload: plan,
+      facts: [{ key: plan.id, label: 'Annual price', value: plan.price, unit: 'EUR', per: 'year', subject: plan.name, source: { label: 'Price list' } }],
+    };
   },
 };
 
-const store = new InMemoryChatStore(); // your own ChatStore in production
+const store = new InMemoryChatStore(); // your own ChatStore and FactStore in production
+const facts = new InMemoryFactStore();
 const { id } = await store.createSession(null);
 
-const result = await runTurn({
+const { receipt } = await runGroundedTurn({
   llm: new GeminiLlmAdapter({ apiKey: process.env.GEMINI_API_KEY! }),
   store,
+  facts,
   pack,
   sessionId: id,
-  userMessage: 'How much mint goes in?',
-  onDelta: (text) => process.stdout.write(text), // already guarded
+  userMessage: 'What does Plan B cost?',
+  onSegment: ({ text }) => process.stdout.write(text), // already checked
 });
 ```
 
@@ -95,21 +123,25 @@ Each path below follows the package name, as in `@haeckmec/grounded-chat/react`.
 
 | Import | What it holds |
 |---|---|
-| `@haeckmec/grounded-chat` | `runTurn` and `TurnPack`, the figure guard (`moneyFigures`, `measureFigures`), `ChatStore`, `IntakePlan`, the judge and `scoreReply`, canaries, `LlmPort` and its contract |
+| `@haeckmec/grounded-chat` | `runGroundedTurn` and `GroundedPack`, `createGate`, `checkText`, receipts, `FactStore`; `runTurn`, `TurnPack` and the figure guard of 0.1; `ChatStore`, `IntakePlan`, the judge and `scoreReply`, canaries, `LlmPort` and its contract |
 | `/adapters/gemini` | `GeminiLlmAdapter` |
 | `/adapters/dummy` | `DummyLlmAdapter`, a scripted adapter a pack drives with its own script |
-| `/http` | Rate limit, origin check, client key, `guardPublicRequest`, message cap, token budget |
+| `/http` | `chatEventStream`, rate limit, origin check, client key, `guardPublicRequest`, message cap, token budget |
 | `/client` | SSE reader, embed parameter parsing, contrast helper, web font list. No React |
-| `/react` | `useGroundedChat()`, `<ChatWidget>`, `<Playground>`, the default stylesheet |
+| `/react` | `useGroundedChat()`, `<ChatWidget>`, `<GroundedText>`, `<Playground>`, the default stylesheet |
 | `/admin` | Config, transcript, prune and stats handlers, each behind the host's `authorize`; `ConfigStore` |
 | `/admin-react` | Admin shell and panels: Conversation, Model, compliance and theme, transcripts |
-| `/eval` | Labelled-set grading, agreement, latency summaries, a timed port |
+| `/eval` | `runHostileSuite`, labelled-set grading, agreement with rates and kappa, live sampling, a rule grader for CI, thresholds, latency |
 
 ## Documentation
 
 | Read | For |
 |---|---|
 | [`docs/quickstart.md`](docs/quickstart.md) | Pack, store, endpoint and widget in 4 steps |
+| [`docs/architecture.md`](docs/architecture.md) | What is promised, how failures are handled, what is not caught, related work |
+| [`docs/receipts.md`](docs/receipts.md) | Showing, signing and checking receipts |
+| [`docs/evals.md`](docs/evals.md) | The attack suite, the judge and how to check it |
+| [`docs/upgrade-0.2.md`](docs/upgrade-0.2.md) | Moving from 0.1 |
 | [`docs/api.md`](docs/api.md) | Every subpath and its exports |
 | [`docs/ui-css-variables.md`](docs/ui-css-variables.md) | Styling the widget and the admin panels |
 | [`docs/consumers.md`](docs/consumers.md) | How a quote assistant and Jan's Back Bar use it |

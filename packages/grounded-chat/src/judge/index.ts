@@ -1,11 +1,13 @@
 export {
   defaultVerdicts,
+  gradeReply,
   judgeInstructions,
   judgeResponseSchema,
   judgeUserMessage,
   parseJudgeReply,
   runJudge,
   type JudgeInput,
+  type JudgeResult,
   type JudgeSpec,
   type JudgeVerdicts,
   type VerdictDefinition,

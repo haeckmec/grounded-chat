@@ -19,6 +19,8 @@ Render `<GroundedChatStyles />` once (or put `GROUNDED_CHAT_CSS` in your own sty
 | `--gc-radius` | `1rem` | bubbles and input |
 | `--gc-font` | `inherit` | font family |
 | `--gc-max-width` | `42rem` | widget width |
+| `--gc-mark` | `currentColor` | underline of a checked figure |
+| `--gc-mark-warn` | `#b45309` | underline of a figure that is flagged or replaced |
 
 `contrastTextColor(primary)` from `/client` gives a readable `--gc-primary-fg` for any primary colour.
 

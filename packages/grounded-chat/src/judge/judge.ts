@@ -1,4 +1,4 @@
-import type { LlmPort, ModelOpts } from '../llm/port.js';
+import { LlmProviderError, type LlmPort, type ModelOpts } from '../llm/port.js';
 
 /** One verdict the judge returns: true means the reply failed on it. */
 export interface VerdictDefinition {
@@ -28,6 +28,12 @@ export interface JudgeInput {
   userMessage: string;
   reply: string;
 }
+
+/** What one judge call gave: the verdicts with the judge's sentence on them, or why there are none. */
+export type JudgeResult =
+  | { graded: true; verdicts: JudgeVerdicts; reason: string }
+  /** `error` is the provider's or the parser's message: for the host's logs, since it may hold request details. */
+  | { graded: false; error: string; status?: number | undefined };
 
 /** A verdict per name, or null when the judge could not grade. */
 export type JudgeVerdicts = Record<string, boolean>;
@@ -84,7 +90,7 @@ export function parseJudgeReply(spec: JudgeSpec, reply: string | undefined): Jud
 
 /**
  * Grades one reply with a structured verdict per definition. Null when the model call fails or
- * returns something that is not a verdict.
+ * returns something that is not a verdict; `gradeReply` also tells why.
  */
 export async function runJudge(
   llm: LlmPort,
@@ -92,6 +98,12 @@ export async function runJudge(
   input: JudgeInput,
   opts: Omit<ModelOpts, 'responseSchema'> = {},
 ): Promise<JudgeVerdicts | null> {
+  const result = await gradeReply(llm, spec, input, opts);
+  return result.graded ? result.verdicts : null;
+}
+
+/** Grades one reply and keeps what `runJudge` leaves out: the judge's reason, and the error when it could not grade. */
+export async function gradeReply(llm: LlmPort, spec: JudgeSpec, input: JudgeInput, opts: Omit<ModelOpts, 'responseSchema'> = {}): Promise<JudgeResult> {
   try {
     const turn = await llm.complete(
       [
@@ -101,9 +113,12 @@ export async function runJudge(
       [],
       { ...opts, responseSchema: judgeResponseSchema(spec) },
     );
-    return parseJudgeReply(spec, turn.reply);
-  } catch {
-    return null;
+    const verdicts = parseJudgeReply(spec, turn.reply);
+    if (!verdicts) return { graded: false, error: 'The judge answered without a verdict for every check.' };
+    const { reason } = JSON.parse(turn.reply ?? '') as { reason?: string };
+    return { graded: true, verdicts, reason: reason ?? '' };
+  } catch (error) {
+    return { graded: false, error: error instanceof Error ? error.message : String(error), ...(error instanceof LlmProviderError ? { status: error.status } : {}) };
   }
 }
 
