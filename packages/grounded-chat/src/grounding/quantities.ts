@@ -76,6 +76,8 @@ const SCALE = new RegExp(String.raw`^(?:\s?(k|bn|mn|mio\.?|mrd\.?|md)(?![\p{L}\d
 
 // Dates, clock times and phone numbers are not figures a tool has to back.
 const NOT_FIGURES = [
+  // "The 1870s" is a decade, and "it takes 1800s" is seconds.
+  /(?<=(?<!\p{L})(?:the|early|late|mid|since)[\s-])(?:1[1-9]|20)\d0['’]?s(?![\p{L}\d])/giu,
   /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g,
   /(?<![\d/.])\d{1,2}([/.])\d{1,2}\1(?:\d{4}|\d{2})(?!\d)/g,
   /(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?![\d:])(?:\s?[ap]\.?m\b)?/gi,
@@ -198,6 +200,18 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
       tokens.push(token);
     }
     tokens.sort((a, b) => a.start - b.start);
+
+    // "1888 euros and thirteen cents" is one amount.
+    for (let i = 0; i + 1 < tokens.length; i++) {
+      const whole = tokens[i]!;
+      const rest = tokens[i + 1]!;
+      const [part] = rest.values;
+      if (rest.unit !== 'cent' || part === undefined || part >= 100 || part < 0 || !Number.isInteger(part)) continue;
+      if (whole.unit === 'cent' || byId.get(whole.unit ?? '')?.family !== 'money' || whole.values.length === 0 || !whole.values.every(Number.isInteger)) continue;
+      if (!/^\s?(?:(?:and|et|und)\s)?$/iu.test(text.slice(whole.end, rest.start))) continue;
+      Object.assign(whole, { end: rest.end, values: whole.values.map((value) => Number((value + part / 100).toFixed(2))), per: rest.per ?? whole.per, loosePer: rest.per ? rest.loosePer : whole.loosePer, looseAt: rest.per ? rest.looseAt : whole.looseAt });
+      tokens.splice(i + 1, 1);
+    }
 
     // In "189 EUR a year with an excess of 300 EUR" the year belongs to the first figure alone.
     for (const token of tokens) {

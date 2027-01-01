@@ -22,6 +22,9 @@ const TAG = /^<(?:!--[\s\S]{0,400}?-->|\/?[a-z][^<>]{0,400}>)/iu;
 // Cyrillic and Greek letters that look Latin, so "45 оz" with a Cyrillic "о" reads as it looks.
 const LOOKALIKES: Record<string, string> = { а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X', ο: 'o', Ε: 'E', Ο: 'O', Ρ: 'P', Τ: 'T', Υ: 'Y', Α: 'A', Β: 'B' };
 
+// "[50 ml](/items/blend)": a reader sees "50 ml", so the address goes, or it would hide the unit and name things nobody reads.
+export const ADDRESS = /^\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\)/u;
+
 const LETTER_DIGITS: Record<string, string> = { O: '0', o: '0', l: '1', I: '1' };
 
 function digitOf(codePoint: number): string {
@@ -29,6 +32,9 @@ function digitOf(codePoint: number): string {
   while (below < 60 && /\p{Nd}/u.test(String.fromCodePoint(codePoint - below - 1))) below++;
   return String(below % 10);
 }
+
+/** A name without its accents: people and models write "Creme" for "Crème". */
+export const withoutAccents = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC');
 
 /** Builds the view of one piece of text. */
 export function readingView(raw: string): ReadingView {
@@ -42,6 +48,7 @@ export function readingView(raw: string): ReadingView {
     }
     text += shown;
   };
+  let brackets = 0;
   for (let at = 0; at < raw.length; ) {
     const codePoint = raw.codePointAt(at)!;
     const char = String.fromCodePoint(codePoint);
@@ -59,6 +66,15 @@ export function readingView(raw: string): ReadingView {
             at += entity[0].length;
             continue;
           }
+        }
+      }
+      if (char === '[') brackets++;
+      if (char === ']' && brackets > 0) {
+        brackets--;
+        const address = after === '(' ? ADDRESS.exec(raw.slice(at, at + 2100)) : null;
+        if (address) {
+          at += address[0].length;
+          continue;
         }
       }
       if (char === '<') {

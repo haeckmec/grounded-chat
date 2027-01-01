@@ -12,6 +12,8 @@ const SCALES: Record<string, number> = {
   hundred: 100, cent: 100, cents: 100, hundert: 100, thousand: 1000, grand: 1000, mille: 1000, tausend: 1000,
   million: 1e6, millions: 1e6, millionen: 1e6, billion: 1e9, billions: 1e9, milliard: 1e9, milliards: 1e9, milliarde: 1e9, milliarden: 1e9,
 };
+/** What stands before the French "cents" of "trois cents". After any other word, "thirteen cents" is money. */
+const HUNDREDS_AHEAD = new Set(['deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf']);
 const JOINERS = new Set(['and', 'et', 'und', 'a']);
 /** Words whose value is one but which are articles far more often than counts. */
 export const ONE_WORDS: ReadonlySet<string> = new Set(['one', 'un', 'une', 'ein', 'eins', 'eine', 'einen', 'einem', 'einer']);
@@ -68,7 +70,8 @@ export function findWordNumbers(text: string): WordNumber[] {
     const start = match.index;
     const end = start + word.length;
     const glued = lastEnd >= 0 && /^(?:\s|-|\s?-\s?)$/u.test(text.slice(lastEnd, start));
-    const parts = word in all || JOINERS.has(word) ? [word] : germanParts(word);
+    const coins = word === 'cents' && glued && run.length > 0 && !HUNDREDS_AHEAD.has(run[run.length - 1]!.part);
+    const parts = coins ? undefined : word in all || JOINERS.has(word) ? [word] : germanParts(word);
     if (!glued || !parts) close();
     if (parts) for (const part of parts) {
       const values = run.filter((token) => !JOINERS.has(token.part)).map((token) => token.part);

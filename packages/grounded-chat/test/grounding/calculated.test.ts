@@ -61,7 +61,7 @@ describe('calculate', () => {
 
   it('never calculates with a result, and a difference of percentages is in points', () => {
     const gap = result({ op: 'difference', figures: [{ value: 1676 }, { value: 2100 }] });
-    expect(error({ op: 'times', figures: [{ value: 424 }], count: 3 }, { facts: [...ALL, gap] })).toMatch(/No source states 424/);
+    expect(error({ op: 'times', figures: [{ value: 424 }], count: 3 }, { facts: [...ALL, gap] })).toMatch(/424 is already a result/);
     const cover = (value: number): Fact => ({ label: 'Cover', value, unit: 'percent' });
     expect(result({ op: 'difference', figures: [{ value: 80 }, { value: 90 }] }, { facts: [cover(80), cover(90)] })).toMatchObject({ value: 10, unit: 'percentage point' });
     expect(error({ op: 'sum', figures: [{ value: 80 }, { value: 90 }] }, { facts: [cover(80), cover(90)] })).toMatch(/Percentages/);
