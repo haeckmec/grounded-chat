@@ -23,6 +23,24 @@ export function assertCheckableSchema(schema: Schema, tool: string): void {
   }
 }
 
+/**
+ * The arguments without a `null` where the schema lets the field be left out. Models send null for
+ * "does not apply" as often as they leave a field out, and the tool should see one of the two.
+ */
+export function withoutEmptyFields(schema: Schema, value: unknown): unknown {
+  if (typeOf(value) !== 'object') return value;
+  const properties = (schema.properties ?? {}) as Record<string, Schema>;
+  const required = (schema.required as string[] | undefined) ?? [];
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).flatMap(([name, inner]) => {
+      if (!Object.hasOwn(properties, name)) return [[name, inner]];
+      const field = properties[name]!;
+      if (inner === null && !required.includes(name) && argumentProblems(field, null).length > 0) return [];
+      return [[name, withoutEmptyFields(field, inner)]];
+    }),
+  );
+}
+
 /** What is wrong with a tool call's arguments, in words the model can act on; empty when they fit. */
 export function argumentProblems(schema: Schema, value: unknown, path = 'arguments'): string[] {
   const problems: string[] = [];

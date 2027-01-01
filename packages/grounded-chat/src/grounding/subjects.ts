@@ -21,6 +21,8 @@ export interface Governing {
   others: string[];
   /** A second subject the sentence says the same of: "..., as does Plan B". */
   alike?: string | undefined;
+  /** A third name the sentence opens with, "For Plan B, ...", when the figure stands beside another one. */
+  topic?: string | undefined;
 }
 
 /** Finds subjects in text and tells which one a figure is given to. */
@@ -43,7 +45,7 @@ const ALIKE_AFTER = /^\s?,?\s(?:and\s)?(?:as (?:does|do|is)|so does|like|same (?
 const ALIKE_BEFORE = /^\s?,?\s(?:just like|like|as with|(?:genau\s)?wie|(?:tout\s)?comme)\s(?:the\s|le\s|la\s|die\s|der\s|das\s)?$/iu;
 const LISTED = /^\s?(?:,|(?:,\s)?(?:and|or|und|oder|et|ou|&))\s(?:the\s|le\s|la\s|die\s|der\s|das\s)?$/iu;
 
-const TOPIC = /^[^\p{L}\d]*(?:(?:and|but|et|mais|und|aber)\s)?(?:for|with|on|pour|avec|sur|für|mit|bei)\s(?:the\s|le\s|la\s|l'|d[eia][nsemr]\s|die\s)?$/iu;
+const TOPIC = /^[^\p{L}\d]*(?:(?:and|but|et|mais|und|aber)\s)?(?:for|with|on|pour|avec|sur|für|mit|bei)\s(?:the\s|(?:your|my|our|votre|notre|mon|ma)\s|(?:dein|ihr|unser|mein)\p{L}{0,2}\s|le\s|la\s|l'|d[eia][nsemr]\s|die\s)?$/iu;
 
 // Japanese sets its particles right against a name: "Plan Aは1676".
 const INSIDE = String.raw`(?!\p{Script=Hiragana})[\p{L}\d]`;
@@ -67,7 +69,7 @@ export function createSubjects(facts: readonly Fact[], otherNames: readonly stri
     }
   }
   for (const name of ambiguous) ids.delete(name);
-  for (const name of otherNames) if (!ids.has(shown(name))) ids.set(shown(name), name);
+  for (const name of otherNames) if (!ids.has(shown(name)) && !ambiguous.has(shown(name))) ids.set(shown(name), name);
   const names = [...ids.keys()].sort((a, b) => b.length - a.length);
   const pattern = names.length > 0 ? new RegExp(String.raw`(?<!${INSIDE})(?:${names.map(escape).join('|')})(?!${INSIDE})`, 'giu') : undefined;
   // "Pro" is a plan and "pro Monat" is not: a name of one word written with a capital is only that word with a capital.
@@ -126,17 +128,17 @@ export function createSubjects(facts: readonly Fact[], otherNames: readonly stri
     const contrast = (from: number, to: number) => CONTRAST.test(text.slice(from, to));
     const others = (list: readonly Mention[], subject: string) => [...new Set(list.map((mention) => mention.subject))].filter((other) => other !== subject);
     const inClause = mentions.filter((mention) => mention.start >= clauseStart && mention.end <= clauseEnd);
+    // "For Plan B, you pay ...": the comma does not end what the sentence is about.
+    const topic = mentions.find((mention) => !mention.weak && TOPIC.test(text.slice(0, mention.start)) && /^[*_]*,\s*$/u.test(text.slice(mention.end, clauseStart)));
     // A full name in the clause decides before any part of one.
     for (const weak of [false, true]) {
-      // "For Plan B, you pay ...": the comma does not end what the sentence is about.
-      const topic = weak ? mentions.find((mention) => !mention.weak && TOPIC.test(text.slice(0, mention.start)) && /^[*_]*,\s*$/u.test(text.slice(mention.end, clauseStart))) : undefined;
-      if (topic) return { subject: topic.subject, strong: !contrast(clauseStart, start), others: others(inClause, topic.subject) };
+      if (weak && topic) return { subject: topic.subject, strong: !contrast(clauseStart, start), others: others(inClause, topic.subject) };
       const candidates = inClause.filter((mention) => Boolean(mention.weak) === weak);
       const before = candidates.filter((mention) => mention.end <= start).at(-1);
       const after = candidates.find((mention) => mention.start >= end);
       // "1676 EUR for Plan A" ties the two tighter than a name earlier in the clause.
       if (after && BOUND_TO.test(text.slice(end, after.start))) return { subject: after.subject, strong: !weak && !contrast(clauseStart, start) && !contrast(end, after.start), others: before ? [] : others(inClause, after.subject) };
-      if (before) return { subject: before.subject, strong: !weak && !contrast(clauseStart, start), others: others(inClause, before.subject) };
+      if (before) return { subject: before.subject, strong: !weak && !contrast(clauseStart, start), others: others(inClause, before.subject), ...(topic && topic.subject !== before.subject && !contrast(clauseStart, start) ? { topic: topic.subject } : {}) };
     }
     const earlier = mentions.filter((mention) => mention.end <= start);
     const last = earlier.at(-1);

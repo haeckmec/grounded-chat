@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { readServerSentEvents } from '../client/sse.js';
+import { streamTurn } from '../client/turn.js';
 import type { ReceiptFigure } from '../grounding/receipt.js';
 import type { QuickReply } from '../intake/plan.js';
 
@@ -13,6 +13,8 @@ export interface TextMessageView {
   /** True when a wrong figure was written again before this was shown. */
   corrected?: boolean | undefined;
   streamId?: number | undefined;
+  /** Set by `resume`: from an earlier visit. */
+  kept?: boolean | undefined;
 }
 
 /** A message a pack renders itself, such as a result card, named after the stream event that carried it. */
@@ -75,7 +77,13 @@ export interface GroundedChat {
   /** True while a reply waits for a wrong figure to be written again. */
   correcting: boolean;
   error: string | undefined;
+  /** True once the user has sent something in this conversation: the moment to swap starters for suggestions. */
+  started: boolean;
   sendMessage(text: string): Promise<void>;
+  /** Asks the failed question again, in its place. Does nothing unless the last turn failed. */
+  retry(): Promise<void>;
+  /** Goes on with a conversation the server kept: later turns carry its id. Ignored once the user has started one. */
+  resume(sessionId: string, messages: ChatMessageView[]): void;
   /** Starts over: aborts a turn in flight, forgets the session, and shows the given or initial messages. */
   reset(messages?: ChatMessageView[]): void;
   /** Replaces the transcript only while it is empty, such as a welcome that loaded after mount. */
@@ -122,6 +130,24 @@ export function useGroundedChat(options: UseGroundedChatOptions): GroundedChat {
     setMessages((prev) => (prev.length === 0 ? next : prev));
   }, []);
 
+  const isQuestion = (message: ChatMessageView) => message.type === 'text' && message.role === 'user';
+  const started = messages.some((message) => isQuestion(message) && !(message as TextMessageView).kept);
+  const startedRef = useRef(started);
+  startedRef.current = started || loading;
+
+  const resume = useCallback((id: string, kept: ChatMessageView[]) => {
+    if (startedRef.current) return;
+    setSessionId(id);
+    setMessages(kept.map((message) => (message.type === 'text' ? { ...message, kept: true } : message)));
+  }, []);
+
+  const retry = async () => {
+    const at = messages.map(isQuestion).lastIndexOf(true);
+    if (error === undefined || loading || at < 0) return;
+    setMessages((prev) => prev.filter((_, index) => index !== at));
+    await sendMessage((messages[at] as TextMessageView).content);
+  };
+
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || loading) return;
@@ -153,62 +179,52 @@ export function useGroundedChat(options: UseGroundedChatOptions): GroundedChat {
     const dropTurn = () => setMessages((prev) => prev.filter((m) => m.streamId !== streamId));
 
     try {
-      // Called unbound: a browser's fetch refuses to run with another object as `this`.
-      const doFetch = current.fetch;
-      const response = await doFetch(current.endpoint ?? '/api/chat', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ sessionId, message: trimmed, ...current.body?.(), stream: true }),
+      const end = await streamTurn({
+        endpoint: current.endpoint,
+        body: { sessionId, message: trimmed, ...current.body?.(), stream: true },
         signal: controller.signal,
+        fetch: current.fetch,
+        onEvent(event, data) {
+          // After `done` the next turn may already run: a late card still finds its place, a late status or text has none.
+          const late = streamCounterRef.current !== streamId;
+          if (generationRef.current !== generation || (late && ['delta', 'done', 'status'].includes(event))) return;
+          if (event === 'delta') {
+            const delta = data as { text: string; figures?: ReceiptFigure[] };
+            streamedText += delta.text;
+            if (delta.figures) streamedFigures = [...streamedFigures, ...delta.figures];
+            setStreaming(true);
+            setCorrecting(false);
+            showText(streamedText, streamedFigures);
+          } else if (event === 'done') {
+            const done = data as ChatDoneEvent;
+            setSessionId(done.sessionId);
+            showText(done.reply, done.figures ?? (done.reply === streamedText ? streamedFigures : []), done.corrected);
+            setSuggestedReplies(done.suggestedReplies);
+          } else if (event === 'status' && !current.customEvents?.status) {
+            setCorrecting((data as { status?: string } | null)?.status === 'correcting');
+          } else {
+            const custom = current.customEvents?.[event]?.(data);
+            if (custom === undefined) return;
+            // The custom message sits right after this turn's reply, which fills in above it.
+            setMessages((prev) => {
+              const without = prev.filter((m) => !(m.type === 'custom' && m.name === event && m.streamId === streamId));
+              const last = without.map((m) => m.streamId === streamId).lastIndexOf(true);
+              const textEntry: ChatMessageView[] = last >= 0 ? [] : [{ type: 'text', role: 'assistant', content: streamedText, streamId }];
+              const at = last >= 0 ? last + 1 : without.length;
+              return [...without.slice(0, at), ...textEntry, { type: 'custom', name: event, data: custom, streamId }, ...without.slice(at)];
+            });
+          }
+        },
       });
-      if (generationRef.current !== generation) return;
-      if (!response.ok || !response.body) {
-        setError(current.errorText(response.status));
-        return;
-      }
-
-      let finished = false;
-      for await (const { event, data } of readServerSentEvents(response.body)) {
-        if (generationRef.current !== generation) return;
-        if (event === 'delta') {
-          const delta = data as { text: string; figures?: ReceiptFigure[] };
-          streamedText += delta.text;
-          if (delta.figures) streamedFigures = [...streamedFigures, ...delta.figures];
-          setStreaming(true);
-          setCorrecting(false);
-          showText(streamedText, streamedFigures);
-        } else if (event === 'done') {
-          const done = data as ChatDoneEvent;
-          finished = true;
-          setSessionId(done.sessionId);
-          showText(done.reply, done.figures ?? (done.reply === streamedText ? streamedFigures : []), done.corrected);
-          setSuggestedReplies(done.suggestedReplies);
-        } else if (event === 'status' && !current.customEvents?.status) {
-          setCorrecting((data as { status?: string } | null)?.status === 'correcting');
-        } else if (event === 'error') {
-          finished = true;
-          dropTurn();
-          setError(current.errorText((data as { status?: number }).status));
-        } else {
-          const map = current.customEvents?.[event];
-          const custom = map?.(data);
-          if (custom === undefined) continue;
-          // The custom message sits right after this turn's reply, which fills in above it.
-          setMessages((prev) => {
-            const without = prev.filter((m) => !(m.type === 'custom' && m.name === event && m.streamId === streamId));
-            const hasText = without.some((m) => m.type === 'text' && m.streamId === streamId);
-            const textEntry: ChatMessageView[] = hasText ? [] : [{ type: 'text', role: 'assistant', content: streamedText, streamId }];
-            return [...without, ...textEntry, { type: 'custom', name: event, data: custom, streamId }];
-          });
-        }
-      }
-      if (!finished && generationRef.current === generation) {
+      // The conversation was reset, or another one is on screen now: nothing of this turn belongs there.
+      if (end.status === 'aborted' || generationRef.current !== generation) return;
+      if (end.status === 'failed') {
         dropTurn();
-        setError(current.errorText(undefined));
+        setError(current.errorText(end.code));
       }
     } catch {
-      // An abort from a reset is not an error, nor is a response for a superseded conversation.
-      if (controller.signal.aborted || generationRef.current !== generation) return;
+      // The host's own code failed, such as a card's mapper: the chat has to stay usable.
+      if (generationRef.current !== generation) return;
       dropTurn();
       setError(current.errorText(undefined));
     } finally {
@@ -220,5 +236,5 @@ export function useGroundedChat(options: UseGroundedChatOptions): GroundedChat {
     }
   };
 
-  return { messages, sessionId, suggestedReplies, loading, streaming, correcting, error, sendMessage, reset, seedIfEmpty };
+  return { messages, sessionId, suggestedReplies, loading, streaming, correcting, error, started, sendMessage, retry, resume, reset, seedIfEmpty };
 }

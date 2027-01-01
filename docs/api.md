@@ -30,15 +30,15 @@ Pure: no fetch, env or fs, so it runs on a server, at the edge or in a browser.
 
 ## `/http`
 
-`chatEventStream`: the event stream `useGroundedChat` reads, aborted with the reader. `createFixedWindowRateLimiter`, `isOriginAllowed`, `parseOriginAllowlist`, `clientKey`, `guardPublicRequest` on Web `Request`/`Response`; also the message-cap and token-budget checks.
+`chatEventStream`: the event stream `useGroundedChat` reads, aborted with the reader. `chatEvent` writes one such event for a server that does not answer with a `Response`. `createFixedWindowRateLimiter`, `isOriginAllowed`, `parseOriginAllowlist`, `clientKey`, `guardPublicRequest` on Web `Request`/`Response`; also the message-cap and token-budget checks.
 
 ## `/client`
 
-`readServerSentEvents`, `parseEmbedParams` with `isValidOrigin` and `sanitizeHexColor`, `contrastTextColor`, `FONT_OPTIONS` with `findFontOption` and `googleFontsHref`.
+`streamTurn` sends one turn and reads its stream, for a UI that keeps its own state; `readServerSentEvents` is the reader under it. `parseEmbedParams` with `isValidOrigin` and `sanitizeHexColor`, `contrastTextColor`, `FONT_OPTIONS` with `findFontOption` and `googleFontsHref`.
 
 ## `/react`
 
-`GroundedText` with `DEFAULT_GROUNDED_TEXT_STRINGS` and `FRENCH_GROUNDED_TEXT_STRINGS`, `useGroundedChat`, `ChatWidget` (renderer map for custom messages, `classNames` slots, `theme`, strings per language), `Toast`, `GroundedChatStyles`/`GROUNDED_CHAT_CSS`, `DEFAULT_WIDGET_STRINGS`, `FRENCH_WIDGET_STRINGS`, `DEFAULT_WIDGET_CLASSES`, `Playground`, `PlaygroundStats`. Every component takes the host's `fetch`.
+`GroundedText` with `DEFAULT_GROUNDED_TEXT_STRINGS` and `FRENCH_GROUNDED_TEXT_STRINGS`, `useGroundedChat` (with `retry`, `resume` and `started`), `ChatWidget` (renderer map for custom messages, `classNames` slots, `theme`, strings per language), `Toast`, `GroundedChatStyles`/`GROUNDED_CHAT_CSS`, `DEFAULT_WIDGET_STRINGS`, `FRENCH_WIDGET_STRINGS`, `DEFAULT_WIDGET_CLASSES`, `Playground`, `PlaygroundStats`. Every component takes the host's `fetch`.
 
 ## `/admin`
 

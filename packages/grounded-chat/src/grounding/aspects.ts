@@ -10,6 +10,8 @@ export interface Aspects {
   nameOf(fact: Fact): string | undefined;
   /** Aspects the text puts right beside the figure, and that the facts know in a comparable unit. */
   beside(text: string, start: number, end: number, unit: string | undefined): string[];
+  /** Whether the text says the name of this fact's aspect anywhere. */
+  named(text: string, fact: Fact): boolean;
 }
 
 const MAX_NAMES = 2000;
@@ -60,6 +62,10 @@ export function createAspects(facts: readonly Fact[]): Aspects {
   return {
     idOf: (fact) => ids.get(fact),
     nameOf: (fact) => namesOf(fact)[0],
+    named(text, fact) {
+      const plain = text.toLowerCase().replace(/[\s-]+/g, ' ');
+      return namesOf(fact).some((name) => plain.includes(name) && new RegExp(`${border(name, false)}${escape(name)}${border(name, true)}`, 'iu').test(text));
+    },
     beside(text, start, end, unit) {
       const behind = text.slice(end, end + 120);
       const ahead = text.slice(Math.max(0, start - 160), start);

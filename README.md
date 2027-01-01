@@ -144,6 +144,7 @@ Each path below follows the package name, as in `@haeckmec/grounded-chat/react`.
 | [`docs/architecture.md`](docs/architecture.md) | What is promised, how failures are handled, what is not caught, related work |
 | [`docs/receipts.md`](docs/receipts.md) | Showing, signing and checking receipts |
 | [`docs/evals.md`](docs/evals.md) | The attack suite, the judge and how to check it |
+| [`docs/upgrade-0.4.md`](docs/upgrade-0.4.md) | Moving from 0.3, and what the package owns in a chat |
 | [`docs/upgrade-0.3.md`](docs/upgrade-0.3.md) | Moving from 0.2, with an example of each new part |
 | [`docs/upgrade-0.2.md`](docs/upgrade-0.2.md) | Moving from 0.1 |
 | [`docs/api.md`](docs/api.md) | Every subpath and its exports |

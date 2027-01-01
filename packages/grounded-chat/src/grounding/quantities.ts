@@ -24,7 +24,7 @@ export interface Quantity {
 
 /** Settings of `quantities`; plain data, so a receipt can carry them. */
 export interface QuantityOptions {
-  /** Which units to read; all when absent. */
+  /** Which units to read; all when absent. A figure in any other known unit, such as "365 days" for a reader of money, is then left alone. */
   families?: readonly UnitFamily[];
   /** Things this pack counts, by canonical name, with every way they are written: `{ guest: ['guests', 'people'] }`. */
   nouns?: Readonly<Record<string, readonly string[]>>;
@@ -54,6 +54,9 @@ const CJK_AHEAD = new RegExp(`[${CJK}]$`, 'u');
 const WORD_ENDS = `(?!(?![${CJK}])[\\p{L}\\d²³])`;
 const keyOf = (word: string) => word.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s');
+/** Units that are also everyday words, or the end of one. */
+const SMALL_WORDS: ReadonlySet<string> = new Set(['to', 'an', 'go', 'mo', 'h', 's', 'pm', 'el', 'fr.']);
+
 const oneOf = (words: readonly string[]) => [...new Set(words)].sort((a, b) => b.length - a.length).map(escape).join('|');
 
 const SCALE_WORDS: Record<string, number> = {
@@ -127,6 +130,8 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
   const nounWords = nouns.flatMap(([id, words]) => [id, ...words]);
   // One-letter and two-letter units need care: "5 m" yes, "5 to 10" no (TB in French is "To").
   const AFTER = new RegExp(String.raw`^(\s?-?\s?)(${oneOf(unitWords) || '(?!)'})${WORD_ENDS}`, 'iu');
+  const skipped = families ? UNITS.filter((definition) => !families.includes(definition.family)).flatMap((definition) => definition.words) : [];
+  const SKIPPED = skipped.length > 0 ? new RegExp(String.raw`^\s?-?\s?(${oneOf(skipped)})${WORD_ENDS}`, 'iu') : undefined;
   const NOUN_LATER = nounWords.length > 0 ? new RegExp(String.raw`^(?:\s(?!(?:and|or|of|to|in|on|at|for|per|the|a|from|with|et|ou|de|des|du|à|und|oder|von|zu|der|die|das)\s)\p{L}[\p{L}-]*){1,2}\s(${oneOf(nounWords)})(?![\p{L}\d])`, 'iu') : undefined;
   const prefixes = units.flatMap((definition) => definition.prefix ?? []);
   const BEFORE = prefixes.length > 0 ? new RegExp(String.raw`(?<![\p{L}])(${oneOf(prefixes)})\s?-?$`, 'iu') : undefined;
@@ -246,9 +251,15 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
     return (family === 'mass' || family === 'volume') && [1, 100].includes(token.values[0] ?? 0) && /(?<!\p{L})(?:per|pour|je|pro|par)\s$/iu.test(text.slice(Math.max(0, token.start - 6), token.start));
   }
 
+  /** "2500 to insure" is no amount of data: a word that is also a small word counts as no unit here. */
+  function otherUnit(rest: string): boolean {
+    const written = SKIPPED?.exec(rest)?.[1];
+    return written !== undefined && !SMALL_WORDS.has(written.toLowerCase());
+  }
+
   function counts(token: Token, text: string): boolean {
     if (token.unit) return true;
-    if (bareRule === 'none') return false;
+    if (bareRule === 'none' || otherUnit(text.slice(token.end, token.end + 40))) return false;
     if (bareRule === 'all') return !(token.words?.length === 1 && ONE_WORDS.has(token.words[0]!));
     if (token.values.length === 0) return true;
     if (NUMBERED.test(text.slice(Math.max(0, token.start - 16), token.start)) || /^-bit(?!\p{L})/iu.test(text.slice(token.end, token.end + 5))) return false;
@@ -261,7 +272,7 @@ export function quantities(options: QuantityOptions = {}): QuantityReader {
     const before = BEFORE?.exec(text.slice(Math.max(0, token.start - 8), token.start));
     const written = after?.[2] ?? '';
     // "5 to 10" is a range and "10 an hour" a rate; neither "to" nor "an" is a unit there.
-    const isUnit = after && !(['to', 'an', 'go', 'mo', 'h', 's', 'pm', 'el', 'fr.'].includes(written.toLowerCase()) && !unitFits(written, rest.slice(after[0].length))) && !(/^[€$£]$/u.test(written) && /^\s/u.test(after[1]!) && /^\d/u.test(rest.slice(after[0].length)));
+    const isUnit = after && !(SMALL_WORDS.has(written.toLowerCase()) && !unitFits(written, rest.slice(after[0].length))) && !(/^[€$£]$/u.test(written) && /^\s/u.test(after[1]!) && /^\d/u.test(rest.slice(after[0].length)));
     if (before) {
       token.unit = find(before[1]!)?.id;
       token.start -= before[0].length;

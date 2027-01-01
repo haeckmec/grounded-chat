@@ -8,7 +8,7 @@ import { mergeFacts, type FactStore } from '../grounding/store.js';
 import { isMessageCapExceeded, isTokenBudgetExceeded, type SweepThrottle } from '../limits.js';
 import { LlmProviderError, streamTurn, type ChatMessage, type LlmPort, type LlmTurn, type ModelOpts, type ToolCall, type ToolSchema } from '../llm/port.js';
 import type { ChatStore } from '../store/port.js';
-import { argumentProblems, assertCheckableSchema } from './check-arguments.js';
+import { argumentProblems, assertCheckableSchema, withoutEmptyFields } from './check-arguments.js';
 import { correctionNote, problemWith, type Correction } from './correction.js';
 import { DEFAULT_TURN_STRINGS, type NoAnswerReply, type TurnLimits, type TurnMetrics, type TurnSnapshot, type TurnStrings } from './run-turn.js';
 
@@ -186,7 +186,8 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
   const answeredCalls = new Map<string, string>();
   const toolFailures: ToolFailure[] = [];
   const snapshotsThisTurn: Array<TurnSnapshot<S>> = [];
-  const gate = createGate({ facts: () => stated, policy: pack.policy, userMessages, hold: Boolean(pack.correct) });
+  const openGate = () => createGate({ facts: () => stated, policy: pack.policy, userMessages, hold: Boolean(pack.correct) });
+  let gate = openGate();
   const modelOpts: ModelOpts = { ...options.modelOpts, ...(signal ? { signal } : {}) };
   let reply = '';
   let firstShownAt: number | undefined;
@@ -256,23 +257,25 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
       } catch (error) {
         // The provider's count comes with the last event. Without it, about 4 characters make a token; leaving early must not be free.
         if (!turn && (received || signal?.aborted)) tokensUsed += Math.ceil((characters + messages.reduce((sum, message) => sum + message.content.length, 0)) / 4);
-        // Only before any text arrived: a half sentence may already sit in the gate.
-        if (!(error instanceof LlmProviderError) || error.status !== 503 || providerRetries > 0 || received || reply) throw error;
+        // Only while the reader has seen nothing. Half a sentence may sit in the gate, so the new try gets an empty one.
+        if (!(error instanceof LlmProviderError) || error.status !== 503 || providerRetries > 0 || reply) throw error;
         providerRetries++;
+        gate = openGate();
         await new Promise((resolve) => setTimeout(resolve, options.retryDelayMs ?? 1000));
         signal?.throwIfAborted();
       }
     }
   }
 
-  async function runTool(call: ToolCall, leaving: AbortSignal | undefined = signal): Promise<string> {
+  async function runTool(asked: ToolCall, leaving: AbortSignal | undefined = signal): Promise<string> {
     const fail = (kind: ToolFailure['kind'], detail: string, told: unknown) => {
-      toolFailures.push({ tool: call.name, kind, detail });
+      toolFailures.push({ tool: asked.name, kind, detail });
       return JSON.stringify(told);
     };
-    const tool = tools.find((candidate) => candidate.name === call.name);
+    const tool = tools.find((candidate) => candidate.name === asked.name);
     if (!tool) return fail('unknown-tool', 'The pack has no such tool.', { error: 'There is no such tool.' });
     if (toolCalls > (limits.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS)) return fail('too-many', 'The turn used up its tool calls.', { error: 'No more tool calls in this turn. Answer with what you have.' });
+    const call: ToolCall = { ...asked, arguments: withoutEmptyFields(tool.parameters, asked.arguments) as ToolCall['arguments'] };
     const problems = argumentProblems(tool.parameters, call.arguments);
     if (problems.length > 0) return fail('arguments', problems.join('; '), { error: 'The arguments do not fit.', problems: problems.slice(0, 5) });
 
@@ -297,7 +300,7 @@ export async function runGroundedTurn<S>(options: GroundedTurnOptions<S>): Promi
       });
       const outcome = await Promise.race([pack.executeTool(call, { sessionId, userMessages, facts, snapshotsThisTurn, signal: timeout.signal }), ended]);
       const payload = JSON.stringify(outcome.payload ?? null);
-      answeredCalls.set(callId(call), payload);
+      answeredCalls.set(callId(asked), payload);
       if (outcome.snapshot) {
         const { key, value } = outcome.snapshot;
         const earlier = key === undefined ? -1 : snapshotsThisTurn.findIndex((entry) => entry.key === key);

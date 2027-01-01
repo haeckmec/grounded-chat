@@ -3,7 +3,7 @@
  * client key, and one guard that applies both to a Web `Request`. No framework and no env: the host
  * reads its own configuration and passes it in.
  */
-export { chatEventStream, type ChatEventSink, type ChatEventStreamOptions } from './event-stream.js';
+export { chatEvent, chatEventStream, type ChatEventSink, type ChatEventStreamOptions } from './event-stream.js';
 export { isMessageCapExceeded, isTokenBudgetExceeded } from '../limits.js';
 
 /** A per-key request limiter. */

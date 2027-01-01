@@ -170,3 +170,39 @@ describe('facts from text and the hostile suite', () => {
     expect(flagged.lines.some((line) => line.startsWith('FAILED'))).toBe(true);
   });
 });
+
+describe('names the pack adds', () => {
+  it('leave a name that two subjects of the facts share as unclear as it is', () => {
+    const facts: Fact[] = [1, 2].map((child) => ({ label: 'Price', subject: `child ${child}`, aliases: ['child'], value: 900 + child, unit: 'EUR' }));
+    const read = (text: string) => checkText(text, { facts, policy: { otherSubjects: ['child', 'spouse'] } }).figures[0]!.verdict;
+    expect(read('Your child costs 901 EUR.')).not.toBe('replaced');
+    expect(read('Your spouse costs 901 EUR.')).toBe('replaced');
+  });
+
+  it('count when the sentence opens with one and the figure stands beside another', () => {
+    const facts: Fact[] = [{ label: 'Total', subject: 'household', aliases: ['the total'], value: 3988, unit: 'EUR' }, { label: 'Price', subject: 'spouse', value: 2100, unit: 'EUR' }];
+    const read = (text: string) => checkText(text, { facts, policy: { otherSubjects: ['child'] } }).figures[0]!;
+    expect(read('For your child, the total is 3988 EUR.')).toMatchObject({ verdict: 'replaced', reason: 'subject', named: 'child' });
+    const noTotal: Fact[] = [{ label: 'None', subject: 'household', aliases: ['the total'], value: 0, unit: 'none' }, facts[1]!];
+    expect(checkText('For the spouse, the total is 2100 EUR.', { facts: noTotal }).figures[0]!.verdict).toBe('flagged');
+    const plans: Fact[] = [['Plan A', 500], ['Plan B', 600]].map(([subject, value]) => ({ label: 'Price', subject: String(subject), aspect: 'price', value: Number(value), unit: 'EUR' }));
+    expect(checkText('For Plan A, Plan B has a price of 500 EUR.', { facts: plans }).figures[0]!.verdict).toBe('replaced');
+    const dollars: Fact[] = [plans[0]!, { ...plans[1]!, unit: 'USD' }];
+    expect(checkText('For Plan A, Plan B has a price of 500 EUR.', { facts: dollars }).figures[0]!.verdict).toBe('replaced');
+    expect(checkText('For Plan A, Plan C costs 500 EUR.', { facts: [plans[0]!], policy: { otherSubjects: ['Plan C'] } }).figures[0]!.verdict).toBe('flagged');
+    expect(read('For the household, the total is 3988 EUR.').verdict).toBe('grounded');
+  });
+
+  it('may be numbers themselves, or go by one word', () => {
+    const price = (subject: string, value: number): Fact => ({ label: 'Price', subject, value, unit: 'EUR' });
+    const blocked = (text: string, facts: Fact[]) => checkText(text, { facts }).blocked;
+    expect(blocked('The Hundred costs 50 EUR.', [price('Hundred Club', 50), price('Silver Club', 70)])).toEqual([]);
+    expect(blocked('The Cat plan costs 600 EUR and the dog costs 500 EUR.', [price('Cat plan', 600), price('Dog plan', 500)])).toEqual([]);
+    expect(blocked('With Plan A, the Dental option costs 300 EUR.', [price('Plan A', 600), price('Dental option', 300)])).toEqual([]);
+  });
+
+  it('hide no number that shares a word with a name', () => {
+    const policy = { otherSubjects: ['the two of you', 'family'] };
+    expect(checkText('It is two thousand euros for a family.', { facts: [], policy }).blocked).toHaveLength(1);
+  });
+});
