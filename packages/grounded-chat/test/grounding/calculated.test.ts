@@ -136,6 +136,15 @@ describe('a calculated figure in a reply', () => {
     expect(read('Plan A takes 60 ml more water than Plan B.')).toBe('replaced');
   });
 
+  it('counts the subject itself, and keeps a multiplied amount with its own name', () => {
+    const facts: Fact[] = [{ label: 'Amount', aspect: 'syrup', value: 20, unit: 'ml', subject: 'House punch' }, { label: 'Amount', aspect: 'tea', value: 60, unit: 'ml', subject: 'House punch' }];
+    const six = result({ op: 'times', figures: [{ value: 20, what: 'syrup' }], count: 6 }, { facts, userMessages: ['I make 6 House punches'] });
+    const read = (text: string) => checkText(text, { facts: [...facts, six] }).figures[0]!.verdict;
+    for (const text of ['For 6 House punches you need 120 ml syrup.', 'You need 120 ml syrup for 6 House punches.', 'Six House punches take 120 ml of syrup.']) expect(read(text), text).toBe('calculated');
+    expect(read('For 6 House punches you need 120 ml tea.')).toBe('replaced');
+    expect(read('House punch takes 120 ml syrup.')).toBe('replaced');
+  });
+
   it('marks a comparison that does not say between what', () => {
     expect(verdict('You save 424 EUR.', gap)).toMatchObject({ verdict: 'flagged', reason: 'calculation' });
   });

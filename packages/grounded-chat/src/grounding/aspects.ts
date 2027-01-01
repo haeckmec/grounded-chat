@@ -6,6 +6,8 @@ import { readingView } from './view.js';
 export interface Aspects {
   /** The identity of a fact's aspect. */
   idOf(fact: Fact): string | undefined;
+  /** The same for a fact that is not among the ones it was made with, such as a part of a calculation. */
+  nameOf(fact: Fact): string | undefined;
   /** Aspects the text puts right beside the figure, and that the facts know in a comparable unit. */
   beside(text: string, start: number, end: number, unit: string | undefined): string[];
 }
@@ -57,6 +59,7 @@ export function createAspects(facts: readonly Fact[]): Aspects {
 
   return {
     idOf: (fact) => ids.get(fact),
+    nameOf: (fact) => namesOf(fact)[0],
     beside(text, start, end, unit) {
       const behind = text.slice(end, end + 120);
       const ahead = text.slice(Math.max(0, start - 160), start);

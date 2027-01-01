@@ -309,7 +309,9 @@ export function createGate(options: GateOptions): Gate {
     if (own.verdict !== 'replaced' && own.verdict !== 'flagged') return own;
     const { matches } = matching(quantity, ready.facts.filter((fact) => fact.derived), ready.reader);
     if (matches.length === 0) return own;
-    const read = matches.map((match) => ({ match, relation: readRelation(text, start, start + quantity.text.length, mentions, match.fact.derived!, ready.subjects, carried, recent) }));
+    // Three times the one ingredient is not three times the one next to it.
+    const ofOther = (fact: Fact) => beside.length > 0 && fact.derived!.from.every((part) => part.aspect !== undefined && !beside.includes(ready.aspects.nameOf(part)!));
+    const read = matches.map((match) => ({ match, relation: ofOther(match.fact) ? ('wrong' as const) : readRelation(text, start, start + quantity.text.length, mentions, match.fact.derived!, ready.subjects, carried, recent) }));
     const best = read.find((entry) => entry.relation === 'stated') ?? read.find((entry) => entry.relation === 'unclear');
     if (!best) return own.verdict === 'flagged' && read.every((entry) => entry.relation === 'missing') ? own : { verdict: 'replaced', reason: 'calculation' };
     const { fact, unit, period } = best.match;

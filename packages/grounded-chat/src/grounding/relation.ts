@@ -1,4 +1,4 @@
-import type { Derivation } from './fact.js';
+import type { Derivation, Fact } from './fact.js';
 import { findWordNumbers } from './number-words.js';
 import type { Mention, Subjects } from './subjects.js';
 import { UNITS } from './units.js';
@@ -162,13 +162,15 @@ export function readRelation(text: string, start: number, end: number, mentions:
     return total || (operands.length > 1 && list.length === operands.length) ? 'stated' : 'missing';
   }
   if (JUST_ONE.test(clause)) return 'wrong';
-  const counted = countStands(text, derived.count!, start, end);
+  const counted = countStands(text, derived.count!, start, end, derived.from[0]);
   if (counted === 'no') return TOTAL.test(clause) ? 'stated' : 'missing';
   return counted === 'yes' && !NOT.test(clause) ? 'stated' : 'unclear';
 }
 
 /** Whether the text says for how many the figure is: "for 3 people", "the three of you", "3 × 50". A count that is there for another reason ("limited to 3 people") is a `maybe`. */
-function countStands(text: string, count: number, start: number, end: number): 'yes' | 'maybe' | 'no' {
+function countStands(text: string, count: number, start: number, end: number, counted: Fact | undefined): 'yes' | 'maybe' | 'no' {
+  // "For 6 of it": what is counted may be the subject itself.
+  const things = [counted?.subject ?? [], counted?.aliases ?? []].flat().map((name) => name.toLowerCase()).filter(Boolean);
   const spans = [...text.matchAll(new RegExp(String.raw`(?<![\d.,])${count}(?![\d.,]\d|\d)`, 'gu'))].map((match) => ({ start: match.index, end: match.index + match[0].length }));
   for (const word of findWordNumbers(text)) if (word.value === count) spans.push(word);
   if ([...text.matchAll(/(?<!\p{L})zu\s(\p{L}+)/giu)].some((match) => IN_GROUP[match[1]!.toLowerCase()] === count)) return 'yes';
@@ -178,7 +180,7 @@ function countStands(text: string, count: number, start: number, end: number): '
     const lead = text.slice(0, span.start);
     if (MEASURE.test(behind) || /^-\p{L}|^\s?[ap]\.?m(?!\p{L})/iu.test(behind) || isDate(text, span.start, span.end)) return 'no';
     if (/^\s?[×x]\s?\d/u.test(behind) || /(?:(?<!\p{L})(?:you|us|euch|ihr|uns|sie|vous|nous|eux|times|mal|fois)\s|[×x]\s?)$/iu.test(lead)) return 'yes';
-    const people = COUNTED.test(behind);
+    const people = COUNTED.test(behind) || (/^\s/u.test(behind) && things.some((name) => behind.trimStart().toLowerCase().startsWith(name)));
     if (LIMIT.test(lead)) return people ? 'maybe' : 'no';
     const meant = /(?:^|[\n.!?,:]\s*|(?<!\p{L})(?:for|with|all|für|mit|alle|pour|avec|tous)\s(?:all\s|alle\s|the\s|les\s|die\s)?)$/iu.test(lead);
     if (people) return meant ? 'yes' : 'maybe';
